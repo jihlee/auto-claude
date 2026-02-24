@@ -1,28 +1,28 @@
-FROM node:22-bookworm-slim
+FROM oven/bun:1 AS base
 
 WORKDIR /app
 
 # Install dependencies
-COPY package.json package-lock.json ./
-RUN npm ci --production=false
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile
 
 # Copy source
 COPY tsconfig.json tsdown.config.ts ./
 COPY src/ src/
 
 # Copy UI
-COPY ui/package.json ui/package-lock.json ui/
-RUN cd ui && npm ci
+COPY ui/package.json ui/bun.lock ui/
+RUN cd ui && bun install --frozen-lockfile
 COPY ui/ ui/
 
 # Build
-RUN npx tsdown && cd ui && npx vite build
+RUN bunx tsdown && cd ui && bunx vite build
 
 # Install Claude Code CLI (user must provide ANTHROPIC_API_KEY)
-RUN npm install -g @anthropic-ai/claude-code || true
+RUN bun install -g @anthropic-ai/claude-code || true
 
 EXPOSE 18888
 
 ENV NODE_ENV=production
 
-CMD ["node", "dist/cli.js", "start"]
+CMD ["bun", "run", "dist/cli.js", "start"]

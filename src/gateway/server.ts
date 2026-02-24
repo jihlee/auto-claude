@@ -108,7 +108,7 @@ export class GatewayServer {
         if (existsSync(indexPath)) {
           res.sendFile(indexPath);
         } else {
-          res.status(404).send("UI not built. Run: npm run build:ui");
+          res.status(404).send("UI not built. Run: bun run build:ui");
         }
       });
     } else {
@@ -116,7 +116,7 @@ export class GatewayServer {
         res.send(
           `<html><body style="font-family:monospace;padding:2em;">
            <h1>Claude Pulse Gateway</h1>
-           <p>UI not built yet. Run: <code>npm run build:ui</code></p>
+           <p>UI not built yet. Run: <code>bun run build:ui</code></p>
            <p><a href="/health">/health</a> | <a href="/api/status">/api/status</a> | <a href="/api/agents">/api/agents</a></p>
            </body></html>`
         );

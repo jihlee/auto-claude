@@ -32,17 +32,17 @@ Inspired by [OpenClaw](https://github.com/openclaw/openclaw) - simplified to foc
 
 ```bash
 # Install dependencies
-npm install
-cd ui && npm install && cd ..
+bun install
+cd ui && bun install && cd ..
 
 # Build UI
-npm run build:ui
+bun run build:ui
 
 # Add an agent
-npx tsx src/cli.ts agent add --name my-agent --model sonnet --interval 10
+bun src/cli.ts agent add --name my-agent --model sonnet --interval 10
 
 # Start the gateway
-npx tsx src/cli.ts start
+bun src/cli.ts start
 ```
 
 Open http://127.0.0.1:18888 in your browser.
@@ -140,8 +140,8 @@ Stored at `~/.claude-pulse/config.json`:
 
 ## Prerequisites
 
-- Node.js >= 20
-- Claude Code CLI installed (`npm install -g @anthropic-ai/claude-code`)
+- Bun >= 1.0
+- Claude Code CLI installed (`bun install -g @anthropic-ai/claude-code`)
 - Valid Anthropic API key configured for Claude Code
 
 ## License

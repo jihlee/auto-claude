@@ -23,7 +23,7 @@ program
   .alias("gateway")
   .description("Start the gateway server with heartbeat runner")
   .option("-p, --port <port>", "Server port", "18888")
-  .option("-h, --host <host>", "Server host", "127.0.0.1")
+  .option("-h, --host <host>", "Server host", "0.0.0.0")
   .action(async (opts) => {
     ensureDirectories();
     const config = loadConfig();

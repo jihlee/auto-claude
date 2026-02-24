@@ -46,7 +46,7 @@ export const AgentConfigSchema = z.object({
 
 export const GatewayConfigSchema = z.object({
   port: z.number().default(18888),
-  host: z.string().default("127.0.0.1"),
+  host: z.string().default("0.0.0.0"),
   auth: z
     .object({
       token: z.string().optional(),

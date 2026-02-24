@@ -8,10 +8,10 @@
   },
   "scripts": {
     "build": "tsdown",
-    "build:ui": "cd ui && npm run build",
-    "dev": "tsx src/cli.ts",
-    "dev:ui": "cd ui && npm run dev",
-    "start": "node dist/cli.js",
+    "build:ui": "cd ui && bun run build",
+    "dev": "bun src/cli.ts",
+    "dev:ui": "cd ui && bun run dev",
+    "start": "bun dist/cli.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -29,10 +29,9 @@
     "@types/express": "^5.0.0",
     "@types/ws": "^8.5.14",
     "tsdown": "^0.12.3",
-    "tsx": "^4.19.2",
     "typescript": "^5.7.3"
   },
   "engines": {
-    "node": ">=20"
+    "bun": ">=1.0"
   }
 }
