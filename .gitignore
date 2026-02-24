@@ -6,3 +6,5 @@ ui/dist/
 .DS_Store
 ~/.claude-pulse/
 package-lock.json
+docs/global
+CLAUDE.md
