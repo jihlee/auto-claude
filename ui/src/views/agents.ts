@@ -289,6 +289,14 @@ export class PulseAgents extends LitElement {
     }
   }
 
+  private navigateToAgent(agentId: string): void {
+    this.dispatchEvent(new CustomEvent("navigate", {
+      detail: { view: "agent-detail", param: agentId },
+      bubbles: true,
+      composed: true,
+    }));
+  }
+
   private async abortAgent(id: string): Promise<void> {
     try {
       await gateway.request("agents.abort", { agentId: id });
@@ -370,7 +378,7 @@ export class PulseAgents extends LitElement {
                         ${a.status}
                       </td>
                       <td>
-                        <strong>${a.name}</strong>
+                        <strong style="cursor:pointer;color:var(--accent-light)" @click=${() => this.navigateToAgent(a.id)}>${a.name}</strong>
                         <span style="color:var(--text-dim);font-size:10px">${a.id}</span>
                       </td>
                       <td>
