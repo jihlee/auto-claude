@@ -11,6 +11,9 @@ import { SharedMemory } from "../memory/shared-store.js";
 import { ProjectManager } from "../projects/manager.js";
 import { PipelineManager } from "../orchestration/pipeline.js";
 import { syncClaudeAgents, discoverClaudeAgents } from "../agents/claude-discovery.js";
+import { readFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { homedir } from "node:os";
 
 type HandlerFn = (req: GatewayRequest) => Promise<unknown> | unknown;
 
@@ -115,6 +118,37 @@ register("agents.get", (req) => {
   if (!agent) throw { code: ErrorCodes.NOT_FOUND, message: "Agent not found" };
   return agent;
 });
+
+register("agents.sourceContent", (req) => {
+  const { agentId } = req.params as { agentId: string };
+  const agent = AgentManager.getInstance().getAgent(agentId);
+  if (!agent) throw { code: ErrorCodes.NOT_FOUND, message: "Agent not found" };
+
+  // For claude-sourced agents, try to read the raw .md file
+  if (agent.config.source === "claude" && agent.config.sourceFile) {
+    try {
+      const config = loadConfig();
+      const agentsPath = config.claudeAgentsPath ?? join(homedir(), ".claude", "agents");
+      const filePath = join(agentsPath, agent.config.sourceFile);
+      if (existsSync(filePath)) {
+        return {
+          content: readFileSync(filePath, "utf-8"),
+          sourceFile: agent.config.sourceFile,
+          type: "file",
+        };
+      }
+    } catch {
+      // Fall through to systemPrompt
+    }
+  }
+
+  return {
+    content: agent.config.systemPrompt ?? "",
+    sourceFile: agent.config.sourceFile,
+    type: "prompt",
+  };
+});
+
 
 register("agents.create", (req) => {
   const params = req.params as Record<string, unknown>;

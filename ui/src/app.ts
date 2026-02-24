@@ -8,12 +8,14 @@ import "./views/heartbeat-grid.js";
 import "./views/pipelines.js";
 import "./views/logs.js";
 import "./views/config.js";
+import "./views/agent-detail.js";
 
-type View = "dashboard" | "agents" | "projects" | "heartbeat" | "pipelines" | "logs" | "config";
+type View = "dashboard" | "agents" | "agent-detail" | "projects" | "heartbeat" | "pipelines" | "logs" | "config";
 
 @customElement("pulse-app")
 export class PulseApp extends LitElement {
   @state() private currentView: View = "dashboard";
+  @state() private viewParam = "";
   @state() private connected = false;
   @state() private online = navigator.onLine;
 
@@ -135,6 +137,15 @@ export class PulseApp extends LitElement {
     gateway.connect();
     window.addEventListener("online", () => { this.online = true; });
     window.addEventListener("offline", () => { this.online = false; });
+    this.addEventListener("navigate", ((e: CustomEvent) => {
+      const detail = e.detail;
+      if (typeof detail === "string") {
+        this.navigate(detail as View);
+      } else if (detail?.view) {
+        this.currentView = detail.view;
+        this.viewParam = detail.param ?? "";
+      }
+    }) as EventListener);
   }
 
   private navigate(view: View): void {
@@ -147,6 +158,8 @@ export class PulseApp extends LitElement {
         return html`<pulse-dashboard></pulse-dashboard>`;
       case "agents":
         return html`<pulse-agents></pulse-agents>`;
+      case "agent-detail":
+        return html`<pulse-agent-detail .agentId=${this.viewParam}></pulse-agent-detail>`;
       case "projects":
         return html`<pulse-projects></pulse-projects>`;
       case "heartbeat":
