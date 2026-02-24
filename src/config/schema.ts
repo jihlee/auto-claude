@@ -33,7 +33,7 @@ export const AgentConfigSchema = z.object({
   name: z.string(),
   model: z.string().default("sonnet"),
   role: AgentRoleSchema.default("custom"),
-  team: z.string().optional(),
+  projectId: z.string().optional(),
   capabilities: z.array(z.string()).default([]),
   workspace: z.string().optional(),
   heartbeat: HeartbeatConfigSchema.default({}),
@@ -41,6 +41,33 @@ export const AgentConfigSchema = z.object({
   maxConcurrent: z.number().min(1).default(1),
   timeoutMs: z.number().min(5000).default(300_000),
   claudeArgs: z.array(z.string()).default([]),
+  createdAt: z.string().datetime().optional(),
+  // Source of the agent: "config" for manually created, "claude" for discovered from ~/.claude/agents
+  source: z.enum(["config", "claude"]).default("config"),
+  // Original filename if sourced from ~/.claude/agents
+  sourceFile: z.string().optional(),
+});
+
+export const ProjectConfigSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string().default(""),
+  // GitHub repository URL or slug (e.g., "owner/repo" or "https://github.com/owner/repo")
+  githubRepo: z.string().optional(),
+  // Local path to the project directory
+  localPath: z.string().optional(),
+  // Agent IDs assigned to this project
+  agentIds: z.array(z.string()).default([]),
+  // Linear webhook config for this project
+  linear: z.object({
+    enabled: z.boolean().default(false),
+    // Which agent should handle Linear webhook events
+    handlerAgentId: z.string().optional(),
+    // Filter by Linear team key (e.g., "ENG")
+    teamKey: z.string().optional(),
+    // Filter by issue labels
+    labels: z.array(z.string()).default([]),
+  }).default({}),
   createdAt: z.string().datetime().optional(),
 });
 
@@ -57,8 +84,12 @@ export const GatewayConfigSchema = z.object({
 export const AppConfigSchema = z.object({
   gateway: GatewayConfigSchema.default({}),
   agents: z.array(AgentConfigSchema).default([]),
+  projects: z.array(ProjectConfigSchema).default([]),
+  // Path to discover Claude Code agent definitions (e.g., ~/.claude/agents)
+  claudeAgentsPath: z.string().optional(),
 });
 
 export type AgentConfig = z.infer<typeof AgentConfigSchema>;
+export type ProjectConfig = z.infer<typeof ProjectConfigSchema>;
 export type GatewayConfig = z.infer<typeof GatewayConfigSchema>;
 export type AppConfig = z.infer<typeof AppConfigSchema>;

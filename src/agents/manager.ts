@@ -116,7 +116,7 @@ export class AgentManager extends EventEmitter {
         role: a.config.role ?? "custom",
         id: a.config.id,
       }));
-    sections.push(buildRoleSystemPrompt(role, state.config.name, state.config.team, peers));
+    sections.push(buildRoleSystemPrompt(role, state.config.name, state.config.projectId, peers));
 
     // Pending messages
     const msgStore = MessageStore.getInstance();

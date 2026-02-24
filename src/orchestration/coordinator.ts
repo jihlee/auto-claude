@@ -1,45 +1,53 @@
 import { AgentManager } from "../agents/manager.js";
 import { MessageStore } from "../messaging/store.js";
 import { SharedMemory } from "../memory/shared-store.js";
-import { TeamManager } from "./team.js";
+import { ProjectManager } from "../projects/manager.js";
 import { buildRoleSystemPrompt, type AgentRole } from "../agents/roles.js";
 import { parseDirectives, routeDirectives } from "../messaging/router.js";
 import { refreshAgentRegistry } from "../agents/discovery.js";
 
 /**
- * Runs a coordinated multi-agent task.
+ * Runs a coordinated multi-agent task within a project.
  *
- * 1. Picks or creates a coordinator agent for the team
- * 2. Injects team context (members, roles, shared memory) into the prompt
- * 3. Runs the coordinator, which can DELEGATE: to team members
+ * 1. Picks a coordinator agent (first agent in project, or explicit)
+ * 2. Injects project context (members, roles, shared memory) into the prompt
+ * 3. Runs the coordinator, which can DELEGATE: to project members
  * 4. Processes delegation results and re-runs coordinator for synthesis
  * 5. Returns final coordinated result
  */
 export async function runCoordinatedTask(
-  teamId: string,
+  projectId: string,
   task: string,
-  options?: { maxRounds?: number }
+  options?: { maxRounds?: number; coordinatorId?: string }
 ): Promise<{ response: string; rounds: number; delegations: number }> {
-  const teamMgr = TeamManager.getInstance();
+  const projectMgr = ProjectManager.getInstance();
   const agentMgr = AgentManager.getInstance();
   const msgStore = MessageStore.getInstance();
   const sharedMem = SharedMemory.getInstance();
   const maxRounds = options?.maxRounds ?? 5;
 
-  const team = teamMgr.getTeam(teamId);
-  if (!team) throw new Error(`Team ${teamId} not found`);
-  if (!team.coordinatorId) throw new Error(`Team ${teamId} has no coordinator`);
+  const project = projectMgr.getProject(projectId);
+  if (!project) throw new Error(`Project ${projectId} not found`);
 
-  const coordinator = agentMgr.getAgent(team.coordinatorId);
-  if (!coordinator) throw new Error(`Coordinator agent ${team.coordinatorId} not found`);
+  // Find coordinator - use explicit or find first coordinator-role agent, or first agent
+  let coordinatorId = options?.coordinatorId;
+  if (!coordinatorId) {
+    const members = projectMgr.getProjectAgents(projectId);
+    const coordinator = members.find((m) => m.config.role === "coordinator");
+    coordinatorId = coordinator?.config.id ?? members[0]?.config.id;
+  }
+  if (!coordinatorId) throw new Error(`Project ${projectId} has no agents`);
+
+  const coordinator = agentMgr.getAgent(coordinatorId);
+  if (!coordinator) throw new Error(`Coordinator agent ${coordinatorId} not found`);
 
   // Refresh agent registry so all agents can see each other
   refreshAgentRegistry();
 
-  // Build team context
-  const members = teamMgr.getTeamMembers(teamId);
+  // Build project context
+  const members = projectMgr.getProjectAgents(projectId);
   const peerList = members
-    .filter((m) => m.config.id !== team.coordinatorId)
+    .filter((m) => m.config.id !== coordinatorId)
     .map((m) => ({
       name: m.config.name,
       role: (m.config as any).role ?? "executor",
@@ -49,7 +57,7 @@ export async function runCoordinatedTask(
   const rolePrompt = buildRoleSystemPrompt(
     "coordinator",
     coordinator.config.name,
-    team.name,
+    project.name,
     peerList
   );
 
@@ -64,7 +72,7 @@ export async function runCoordinatedTask(
     "[TASK]",
     task,
     "",
-    "Decompose this task and delegate subtasks to your team members using DELEGATE: directives.",
+    "Decompose this task and delegate subtasks to your project members using DELEGATE: directives.",
     "If you can answer directly without delegation, do so.",
     "After receiving delegation results, synthesize a final answer.",
   ].join("\n");
@@ -73,7 +81,7 @@ export async function runCoordinatedTask(
   let finalResponse = "";
 
   for (let round = 0; round < maxRounds; round++) {
-    const log = await agentMgr.runTask(team.coordinatorId!, prompt);
+    const log = await agentMgr.runTask(coordinatorId!, prompt);
     if (!log) throw new Error("Coordinator failed to run");
 
     finalResponse = log.response;
@@ -83,7 +91,7 @@ export async function runCoordinatedTask(
     const delegations = directives.filter((d) => d.type === "delegate");
 
     // Process all directives (messages, memory ops, etc.)
-    await routeDirectives(team.coordinatorId!, directives);
+    await routeDirectives(coordinatorId!, directives);
 
     totalDelegations += delegations.length;
 
@@ -93,29 +101,15 @@ export async function runCoordinatedTask(
     }
 
     // Wait for delegation results
-    // Give agents time to complete (poll for results)
-    const delegationIds: string[] = [];
-    for (const d of delegations) {
-      const { to, task: delegatedTask } = d.payload as { to: string; task: string };
-      const inbox = msgStore.getInbox(team.coordinatorId!);
-      const recent = inbox.filter(
-        (m) => m.type === "result" && m.from === to
-      );
-      if (recent.length > 0) {
-        delegationIds.push(recent[recent.length - 1].id);
-      }
-    }
-
-    // Wait for results to come back (with timeout)
-    await waitForDelegationResults(team.coordinatorId!, delegations.length, 300_000);
+    await waitForDelegationResults(coordinatorId!, delegations.length, 300_000);
 
     // Collect results
     const results = msgStore
-      .getInbox(team.coordinatorId!)
+      .getInbox(coordinatorId!)
       .filter((m) => m.type === "result" && m.status !== "processed");
 
     if (results.length === 0) {
-      break; // No results came back
+      break;
     }
 
     // Build follow-up prompt with results
@@ -147,9 +141,9 @@ export async function runCoordinatedTask(
 
   // Store final result in shared memory
   sharedMem.set(
-    `task:${teamId}:latest`,
+    `task:${projectId}:latest`,
     finalResponse.slice(0, 1000),
-    team.coordinatorId!
+    coordinatorId!
   );
 
   return {

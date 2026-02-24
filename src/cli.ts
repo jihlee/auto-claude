@@ -6,15 +6,15 @@ import { AgentManager } from "./agents/manager.js";
 import { HeartbeatRunner } from "./heartbeat/runner.js";
 import { GatewayServer } from "./gateway/server.js";
 import { refreshAgentRegistry } from "./agents/discovery.js";
-import { TeamManager } from "./orchestration/team.js";
-import { runCoordinatedTask } from "./orchestration/coordinator.js";
+import { syncClaudeAgents } from "./agents/claude-discovery.js";
+import { ProjectManager } from "./projects/manager.js";
 
 const program = new Command();
 
 program
   .name("claude-pulse")
   .description("Heart beating multi-agent management tool for Claude Code CLI")
-  .version("0.2.0");
+  .version("0.3.0");
 
 // ── Gateway Command ──
 
@@ -31,13 +31,24 @@ program
     config.gateway.port = parseInt(opts.port) || config.gateway.port;
     config.gateway.host = opts.host || config.gateway.host;
 
-    console.log(chalk.bold.cyan("\n  Claude Pulse v0.2.0\n"));
-    console.log(chalk.dim("  Multi-agent heartbeat management for Claude Code CLI\n"));
+    console.log(chalk.bold.cyan("\n  Claude Pulse v0.3.0\n"));
+    console.log(chalk.dim("  Project-centric agent orchestration for Claude Code CLI\n"));
 
     // Initialize agent manager
     const mgr = AgentManager.getInstance();
     mgr.initialize();
     console.log(chalk.green(`  ✓ Loaded ${mgr.getAllAgents().length} agents`));
+
+    // Discover Claude Code agents from ~/.claude/agents
+    const discovery = syncClaudeAgents();
+    if (discovery.created > 0 || discovery.updated > 0) {
+      console.log(chalk.green(`  ✓ Discovered ${discovery.discovered.length} Claude agents (${discovery.created} new, ${discovery.updated} updated)`));
+    }
+
+    // Initialize project manager
+    const projectMgr = ProjectManager.getInstance();
+    projectMgr.initialize();
+    console.log(chalk.green(`  ✓ Loaded ${projectMgr.getAllProjects().length} projects`));
 
     // Refresh agent discovery registry
     refreshAgentRegistry();
@@ -52,7 +63,8 @@ program
     const hb = HeartbeatRunner.getInstance();
     hb.start();
     console.log(chalk.green("  ✓ Heartbeat runner started"));
-    console.log(chalk.green("  ✓ Multi-agent system ready\n"));
+    console.log(chalk.green("  ✓ Linear webhook at POST /api/webhooks/linear"));
+    console.log(chalk.green("  ✓ System ready\n"));
 
     // Handle shutdown
     const shutdown = async () => {
@@ -77,6 +89,7 @@ agent
   .option("-r, --role <role>", "Agent role (coordinator|executor|researcher|reviewer|writer|monitor|custom)", "custom")
   .option("--interval <minutes>", "Heartbeat interval in minutes", "30")
   .option("--no-heartbeat", "Disable heartbeat")
+  .option("--project <projectId>", "Link to a project")
   .action((opts) => {
     ensureDirectories();
     const mgr = AgentManager.getInstance();
@@ -85,6 +98,7 @@ agent
       name: opts.name,
       model: opts.model,
       role: opts.role,
+      projectId: opts.project,
       heartbeat: {
         enabled: opts.heartbeat !== false,
         intervalMinutes: parseInt(opts.interval) || 30,
@@ -94,7 +108,6 @@ agent
     console.log(chalk.dim(`  Model: ${state.config.model} | Role: ${state.config.role}`));
     console.log(chalk.dim(`  Heartbeat: ${state.config.heartbeat.enabled ? `every ${state.config.heartbeat.intervalMinutes}m` : "disabled"}`));
 
-    // Refresh registry
     refreshAgentRegistry();
   });
 
@@ -114,8 +127,9 @@ agent
     console.log(chalk.bold(`\n  Agents (${agents.length}):\n`));
     for (const a of agents) {
       const status = a.status === "idle" ? chalk.green("●") : a.status === "running" ? chalk.yellow("●") : chalk.red("●");
-      console.log(`  ${status} ${chalk.bold(a.config.name)} ${chalk.dim(`(${a.config.id})`)}`);
-      console.log(chalk.dim(`    Model: ${a.config.model} | Role: ${a.config.role ?? "custom"} | Team: ${a.config.team ?? "-"}`));
+      const source = a.config.source === "claude" ? chalk.blue("[claude]") : "";
+      console.log(`  ${status} ${chalk.bold(a.config.name)} ${source} ${chalk.dim(`(${a.config.id})`)}`);
+      console.log(chalk.dim(`    Model: ${a.config.model} | Role: ${a.config.role ?? "custom"} | Project: ${a.config.projectId ?? "-"}`));
       console.log(chalk.dim(`    Heartbeat: ${a.config.heartbeat.enabled ? `${a.config.heartbeat.intervalMinutes}m` : "off"} | Runs: ${a.runCount}`));
     }
     console.log();
@@ -162,72 +176,86 @@ agent
     }
   });
 
-// ── Team Commands ──
-
-const team = program.command("team").description("Manage agent teams");
-
-team
-  .command("create")
-  .description("Create a new team")
-  .requiredOption("-n, --name <name>", "Team name")
-  .option("-d, --description <desc>", "Team description")
-  .action((opts) => {
-    ensureDirectories();
-    const t = TeamManager.getInstance().createTeam(opts.name, opts.description);
-    console.log(chalk.green(`✓ Team created: ${t.name} (${t.id})`));
-  });
-
-team
-  .command("list")
-  .alias("ls")
-  .description("List all teams")
+agent
+  .command("discover")
+  .description("Discover Claude Code agents from ~/.claude/agents")
   .action(() => {
-    const teams = TeamManager.getInstance().getAllTeams();
-    if (teams.length === 0) {
-      console.log(chalk.dim("No teams. Use: claude-pulse team create --name <name>"));
-      return;
-    }
-    console.log(chalk.bold(`\n  Teams (${teams.length}):\n`));
-    for (const t of teams) {
-      console.log(`  ${chalk.bold(t.name)} ${chalk.dim(`(${t.id})`)}`);
-      console.log(chalk.dim(`    Members: ${t.memberIds.length} | Coordinator: ${t.coordinatorId ?? "none"} | Status: ${t.status}`));
+    ensureDirectories();
+    const mgr = AgentManager.getInstance();
+    mgr.initialize();
+    const result = syncClaudeAgents();
+    console.log(chalk.bold(`\n  Claude Agent Discovery\n`));
+    console.log(`  Found: ${result.discovered.length} agent definitions`);
+    console.log(`  Created: ${result.created}`);
+    console.log(`  Updated: ${result.updated}`);
+    if (result.discovered.length > 0) {
+      console.log();
+      for (const d of result.discovered) {
+        console.log(`  ${chalk.cyan(d.name)} ${chalk.dim(`(${d.model})`)} - ${d.filename}`);
+      }
     }
     console.log();
   });
 
-team
-  .command("add-member")
-  .description("Add an agent to a team")
-  .requiredOption("-t, --team <teamId>", "Team ID")
+// ── Project Commands ──
+
+const project = program.command("project").description("Manage projects");
+
+project
+  .command("create")
+  .description("Create a new project")
+  .requiredOption("-n, --name <name>", "Project name")
+  .option("-d, --description <desc>", "Project description")
+  .option("-g, --github <repo>", "GitHub repo (e.g., owner/repo)")
+  .option("-l, --local-path <path>", "Local project path")
+  .action((opts) => {
+    ensureDirectories();
+    ProjectManager.getInstance().initialize();
+    const p = ProjectManager.getInstance().createProject({
+      name: opts.name,
+      description: opts.description,
+      githubRepo: opts.github,
+      localPath: opts.localPath,
+    });
+    console.log(chalk.green(`✓ Project created: ${p.name} (${p.id})`));
+    if (p.githubRepo) console.log(chalk.dim(`  GitHub: ${p.githubRepo}`));
+  });
+
+project
+  .command("list")
+  .alias("ls")
+  .description("List all projects")
+  .action(() => {
+    ensureDirectories();
+    ProjectManager.getInstance().initialize();
+    const projects = ProjectManager.getInstance().getAllProjects();
+    if (projects.length === 0) {
+      console.log(chalk.dim("No projects. Use: claude-pulse project create --name <name>"));
+      return;
+    }
+    console.log(chalk.bold(`\n  Projects (${projects.length}):\n`));
+    for (const p of projects) {
+      console.log(`  ${chalk.bold(p.name)} ${chalk.dim(`(${p.id})`)}`);
+      if (p.githubRepo) console.log(chalk.dim(`    GitHub: ${p.githubRepo}`));
+      console.log(chalk.dim(`    Agents: ${p.agentIds.length} | Linear: ${p.linear.enabled ? "enabled" : "disabled"}`));
+    }
+    console.log();
+  });
+
+project
+  .command("link-agent")
+  .description("Link an agent to a project")
+  .requiredOption("-p, --project <projectId>", "Project ID")
   .requiredOption("-a, --agent <agentId>", "Agent ID")
-  .option("-c, --coordinator", "Set as coordinator")
   .action((opts) => {
     ensureDirectories();
     AgentManager.getInstance().initialize();
-    const mgr = TeamManager.getInstance();
-    mgr.addMember(opts.team, opts.agent);
-    if (opts.coordinator) {
-      mgr.setCoordinator(opts.team, opts.agent);
-    }
-    console.log(chalk.green(`✓ Agent ${opts.agent} added to team ${opts.team}${opts.coordinator ? " as coordinator" : ""}`));
-  });
-
-team
-  .command("run")
-  .description("Run a coordinated task on a team")
-  .requiredOption("-t, --team <teamId>", "Team ID")
-  .requiredOption("-p, --prompt <task>", "Task to execute")
-  .action(async (opts) => {
-    ensureDirectories();
-    AgentManager.getInstance().initialize();
-    console.log(chalk.dim(`Running coordinated task on team ${opts.team}...\n`));
-    try {
-      const result = await runCoordinatedTask(opts.team, opts.prompt);
-      console.log(chalk.green(`\n✓ Complete (${result.rounds} rounds, ${result.delegations} delegations)`));
-      console.log(chalk.dim("\nResponse:"));
-      console.log(result.response);
-    } catch (err) {
-      console.log(chalk.red(`✗ ${err instanceof Error ? err.message : String(err)}`));
+    ProjectManager.getInstance().initialize();
+    const ok = ProjectManager.getInstance().linkAgent(opts.project, opts.agent);
+    if (ok) {
+      console.log(chalk.green(`✓ Agent ${opts.agent} linked to project ${opts.project}`));
+    } else {
+      console.log(chalk.red(`✗ Failed to link agent`));
     }
   });
 
@@ -241,30 +269,36 @@ program
     const config = loadConfig();
     const mgr = AgentManager.getInstance();
     mgr.initialize();
+    ProjectManager.getInstance().initialize();
     const agents = mgr.getAllAgents();
-    const teams = TeamManager.getInstance().getAllTeams();
+    const projects = ProjectManager.getInstance().getAllProjects();
 
     console.log(chalk.bold.cyan("\n  Claude Pulse Status\n"));
     console.log(`  Gateway: ${chalk.dim(`${config.gateway.host}:${config.gateway.port}`)}`);
     console.log(`  Agents:  ${agents.length}`);
-    console.log(`  Teams:   ${teams.length}`);
+    console.log(`  Projects: ${projects.length}`);
     console.log();
+
+    if (projects.length > 0) {
+      console.log(chalk.bold("  Projects:\n"));
+      for (const p of projects) {
+        console.log(`  ${chalk.bold(p.name)} ${chalk.dim(`(${p.id})`)}`);
+        if (p.githubRepo) console.log(chalk.dim(`    GitHub: ${p.githubRepo}`));
+        console.log(chalk.dim(`    Agents: ${p.agentIds.length} | Linear: ${p.linear.enabled ? "enabled" : "disabled"}`));
+      }
+      console.log();
+    }
 
     for (const a of agents) {
       const hb = a.config.heartbeat;
       const roleTag = a.config.role !== "custom" ? chalk.cyan(`[${a.config.role}]`) : "";
-      console.log(`  ${chalk.bold(a.config.name)} ${roleTag} ${chalk.dim(`(${a.config.id})`)}`);
-      console.log(`    Status: ${a.status} | Model: ${a.config.model} | Team: ${a.config.team ?? "-"}`);
+      const sourceTag = a.config.source === "claude" ? chalk.blue("[claude]") : "";
+      console.log(`  ${chalk.bold(a.config.name)} ${roleTag} ${sourceTag} ${chalk.dim(`(${a.config.id})`)}`);
+      console.log(`    Status: ${a.status} | Model: ${a.config.model} | Project: ${a.config.projectId ?? "-"}`);
       console.log(`    Heartbeat: ${hb.enabled ? `${hb.intervalMinutes}m` : "off"} | Runs: ${a.runCount} | Heartbeats: ${a.heartbeatCount}`);
       if (a.lastError) console.log(chalk.red(`    Last error: ${a.lastError}`));
     }
 
-    if (teams.length > 0) {
-      console.log(chalk.bold("\n  Teams:\n"));
-      for (const t of teams) {
-        console.log(`  ${chalk.bold(t.name)} ${chalk.dim(`(${t.id})`)} - ${t.memberIds.length} members`);
-      }
-    }
     console.log();
   });
 
