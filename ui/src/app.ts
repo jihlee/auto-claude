@@ -14,6 +14,7 @@ type View = "dashboard" | "agents" | "teams" | "pipelines" | "logs" | "config";
 export class PulseApp extends LitElement {
   @state() private currentView: View = "dashboard";
   @state() private connected = false;
+  @state() private online = navigator.onLine;
 
   static styles = css`
     :host {
@@ -131,6 +132,8 @@ export class PulseApp extends LitElement {
       this.connected = data.connected;
     });
     gateway.connect();
+    window.addEventListener("online", () => { this.online = true; });
+    window.addEventListener("offline", () => { this.online = false; });
   }
 
   private navigate(view: View): void {
@@ -187,8 +190,8 @@ export class PulseApp extends LitElement {
           </button>
         </nav>
         <div class="status-bar">
-          <span class="status-dot ${this.connected ? "connected" : ""}"></span>
-          ${this.connected ? "Connected" : "Disconnected"}
+          <span class="status-dot ${this.connected && this.online ? "connected" : ""}"></span>
+          ${!this.online ? "Offline" : this.connected ? "Connected" : "Disconnected"}
         </div>
       </div>
       <main class="main">${this.renderView()}</main>

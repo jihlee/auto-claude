@@ -8,3 +8,5 @@ ui/dist/
 package-lock.json
 docs/global
 CLAUDE.md
+dev-dist/
+ui/dev-dist/
