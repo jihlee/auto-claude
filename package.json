@@ -7,7 +7,7 @@
     "claude-pulse": "./dist/cli.js"
   },
   "scripts": {
-    "prepare": "git config core.hooksPath .githooks",
+    "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
     "build": "tsdown",
     "build:ui": "cd ui && bun run build",
     "dev": "bun src/cli.ts",
