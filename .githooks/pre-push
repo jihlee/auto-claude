@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Prevent pushing to branches that have already been merged into main/master.
+
+BRANCH=$(git rev-parse --abbrev-ref HEAD)
+
+# Skip check for main/master
+if [[ "$BRANCH" == "main" || "$BRANCH" == "master" ]]; then
+    exit 0
+fi
+
+# Check if a merged PR exists for this branch via gh CLI
+if command -v gh &>/dev/null; then
+    MERGED_COUNT=$(gh pr list --head "$BRANCH" --state merged --json number --jq 'length' 2>/dev/null || echo "0")
+    if [[ "$MERGED_COUNT" -gt 0 ]]; then
+        echo ""
+        echo "ERROR: Branch '$BRANCH' has already been merged via PR."
+        echo "Create a new branch instead:"
+        echo ""
+        echo "  git checkout main && git pull && git checkout -b <new-branch>"
+        echo ""
+        exit 1
+    fi
+fi
+
+# Fallback: check if branch is fully merged into origin/main
+git fetch origin main --quiet 2>/dev/null || true
+if git branch --merged origin/main 2>/dev/null | grep -qw "$BRANCH"; then
+    echo ""
+    echo "ERROR: Branch '$BRANCH' is already merged into origin/main."
+    echo "Create a new branch instead:"
+    echo ""
+    echo "  git checkout main && git pull && git checkout -b <new-branch>"
+    echo ""
+    exit 1
+fi
+
+exit 0
