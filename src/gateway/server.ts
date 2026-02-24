@@ -9,8 +9,9 @@ import { AgentManager } from "../agents/manager.js";
 import { HeartbeatRunner } from "../heartbeat/runner.js";
 import { MessageStore } from "../messaging/store.js";
 import { SharedMemory } from "../memory/shared-store.js";
-import { TeamManager } from "../orchestration/team.js";
+import { ProjectManager } from "../projects/manager.js";
 import { PipelineManager } from "../orchestration/pipeline.js";
+import { handleLinearWebhook } from "../webhooks/linear.js";
 import {
   parseFrame,
   makeResponse,
@@ -97,6 +98,9 @@ export class GatewayServer {
       const logs = AgentManager.getInstance().getLogs(agentId, limit);
       res.json(logs);
     });
+
+    // Linear webhook endpoint
+    this.app.post("/api/webhooks/linear", handleLinearWebhook);
 
     // Serve UI static files
     const uiDistPath = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "ui", "dist");
@@ -204,7 +208,7 @@ export class GatewayServer {
     const hb = HeartbeatRunner.getInstance();
     const msgStore = MessageStore.getInstance();
     const sharedMem = SharedMemory.getInstance();
-    const teamMgr = TeamManager.getInstance();
+    const projectMgr = ProjectManager.getInstance();
     const pipelineMgr = PipelineManager.getInstance();
 
     mgr.on("agent-event", (event) => {
@@ -223,8 +227,8 @@ export class GatewayServer {
       this.broadcast(makeEvent("memory", event));
     });
 
-    teamMgr.on("team-event", (event) => {
-      this.broadcast(makeEvent("team", event));
+    projectMgr.on("project-event", (event) => {
+      this.broadcast(makeEvent("project", event));
     });
 
     pipelineMgr.on("pipeline-event", (event) => {
@@ -261,6 +265,7 @@ export class GatewayServer {
       this.httpServer.listen(this.config.port, this.config.host, () => {
         console.log(`[gateway] Server running at http://${this.config.host}:${this.config.port}`);
         console.log(`[gateway] WebSocket at ws://${this.config.host}:${this.config.port}`);
+        console.log(`[gateway] Linear webhook at POST /api/webhooks/linear`);
         resolve();
       });
     });

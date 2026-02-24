@@ -8,7 +8,8 @@ interface AgentInfo {
   status: string;
   model: string;
   role: string;
-  team?: string;
+  projectId?: string;
+  source?: string;
   lastHeartbeat: number | null;
   lastHeartbeatResult: string | null;
   lastActivity: number | null;
@@ -32,7 +33,7 @@ export class PulseDashboard extends LitElement {
   @state() private agents: AgentInfo[] = [];
   @state() private health: HealthInfo | null = null;
   @state() private loading = true;
-  @state() private teamCount = 0;
+  @state() private projectCount = 0;
   @state() private messageCount = 0;
   @state() private pipelineCount = 0;
   @state() private memoryCount = 0;
@@ -109,6 +110,15 @@ export class PulseDashboard extends LitElement {
     .agent-name {
       font-size: 13px;
       font-weight: 600;
+    }
+
+    .source-badge {
+      font-size: 9px;
+      padding: 2px 5px;
+      border-radius: 3px;
+      background: var(--accent);
+      color: white;
+      margin-left: 6px;
     }
 
     .status-badge {
@@ -215,7 +225,7 @@ export class PulseDashboard extends LitElement {
         gateway.request("health"),
       ]);
       this.agents = status.agents ?? [];
-      this.teamCount = status.teams?.length ?? 0;
+      this.projectCount = status.projects?.length ?? 0;
       this.messageCount = status.messages ?? 0;
       this.pipelineCount = status.pipelines ?? 0;
       this.memoryCount = status.sharedMemory ?? 0;
@@ -242,6 +252,7 @@ export class PulseDashboard extends LitElement {
     const running = this.agents.filter((a) => a.status === "running" || a.status === "heartbeat").length;
     const totalRuns = this.agents.reduce((s, a) => s + a.runCount, 0);
     const totalHeartbeats = this.agents.reduce((s, a) => s + a.heartbeatCount, 0);
+    const claudeAgents = this.agents.filter((a) => a.source === "claude").length;
 
     return html`
       <h2>Dashboard</h2>
@@ -264,12 +275,12 @@ export class PulseDashboard extends LitElement {
           <div class="stat-value green">${totalHeartbeats}</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">Teams</div>
-          <div class="stat-value accent">${this.teamCount}</div>
+          <div class="stat-label">Projects</div>
+          <div class="stat-value accent">${this.projectCount}</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">Messages</div>
-          <div class="stat-value blue">${this.messageCount}</div>
+          <div class="stat-label">Claude Agents</div>
+          <div class="stat-value blue">${claudeAgents}</div>
         </div>
         ${this.health
           ? html`
@@ -288,7 +299,7 @@ export class PulseDashboard extends LitElement {
       ${this.agents.length === 0
         ? html`
             <div class="empty-state">
-              <div class="big">◈</div>
+              <div class="big">&#9672;</div>
               <p>No agents configured yet.</p>
               <p style="margin-top:8px">Use the Agents tab to create one, or run:</p>
               <p style="margin-top:4px;color:var(--accent-light)">claude-pulse agent add --name my-agent</p>
@@ -301,7 +312,10 @@ export class PulseDashboard extends LitElement {
                 (agent) => html`
                   <div class="agent-card">
                     <div class="agent-header">
-                      <span class="agent-name">${agent.name}</span>
+                      <span class="agent-name">
+                        ${agent.name}
+                        ${agent.source === "claude" ? html`<span class="source-badge">claude</span>` : ""}
+                      </span>
                       <span class="status-badge status-${agent.status}">${agent.status}</span>
                     </div>
                     <div class="agent-meta">

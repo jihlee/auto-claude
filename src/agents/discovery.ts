@@ -18,7 +18,7 @@ export function refreshAgentRegistry(): void {
     "",
     `Total agents: ${agents.length}`,
     "",
-    "| ID | Name | Role | Model | Status | Team | Heartbeat |",
+    "| ID | Name | Role | Model | Status | Project | Heartbeat |",
     "|---|---|---|---|---|---|---|",
   ];
 
@@ -27,7 +27,7 @@ export function refreshAgentRegistry(): void {
       ? `${a.config.heartbeat.intervalMinutes}m`
       : "off";
     lines.push(
-      `| ${a.config.id} | ${a.config.name} | ${a.config.role ?? "custom"} | ${a.config.model} | ${a.status} | ${a.config.team ?? "-"} | ${hb} |`
+      `| ${a.config.id} | ${a.config.name} | ${a.config.role ?? "custom"} | ${a.config.model} | ${a.status} | ${a.config.projectId ?? "-"} | ${hb} |`
     );
   }
 

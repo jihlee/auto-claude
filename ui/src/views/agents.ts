@@ -7,6 +7,10 @@ interface AgentInfo {
   name: string;
   status: string;
   model: string;
+  role: string;
+  projectId?: string;
+  source: string;
+  sourceFile?: string;
   heartbeat: { enabled: boolean; intervalMinutes: number };
   lastHeartbeat: number | null;
   lastActivity: number | null;
@@ -133,6 +137,15 @@ export class PulseAgents extends LitElement {
     .dot-running { background: var(--yellow); }
     .dot-heartbeat { background: var(--accent-light); }
     .dot-error { background: var(--red); }
+
+    .source-badge {
+      font-size: 9px;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: var(--accent);
+      color: white;
+      margin-left: 4px;
+    }
 
     .actions {
       display: flex;
@@ -333,13 +346,14 @@ export class PulseAgents extends LitElement {
         : ""}
 
       ${this.agents.length === 0
-        ? html`<div class="empty">No agents yet. Click "+ New Agent" to create one.</div>`
+        ? html`<div class="empty">No agents yet. Click "+ New Agent" to create one, or sync from ~/.claude/agents via the Projects page.</div>`
         : html`
             <table>
               <thead>
                 <tr>
                   <th>Status</th>
                   <th>Name</th>
+                  <th>Source</th>
                   <th>Role</th>
                   <th>Model</th>
                   <th>Heartbeat</th>
@@ -355,8 +369,16 @@ export class PulseAgents extends LitElement {
                         <span class="status-dot dot-${a.status}"></span>
                         ${a.status}
                       </td>
-                      <td><strong>${a.name}</strong> <span style="color:var(--text-dim);font-size:10px">${a.id}</span></td>
-                      <td>${(a as any).role ?? "custom"}</td>
+                      <td>
+                        <strong>${a.name}</strong>
+                        <span style="color:var(--text-dim);font-size:10px">${a.id}</span>
+                      </td>
+                      <td>
+                        ${a.source === "claude"
+                          ? html`<span class="source-badge">claude</span>`
+                          : html`<span style="font-size:10px;color:var(--text-dim)">config</span>`}
+                      </td>
+                      <td>${a.role ?? "custom"}</td>
                       <td>${a.model}</td>
                       <td>${a.heartbeat.enabled ? `${a.heartbeat.intervalMinutes}m` : "off"}</td>
                       <td>${a.runCount} / ${a.heartbeatCount} HB</td>

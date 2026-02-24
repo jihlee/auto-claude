@@ -8,9 +8,9 @@ import type { AgentConfig } from "../config/schema.js";
 import { makeResponse, makeError, ErrorCodes, type GatewayRequest } from "./protocol.js";
 import { MessageStore } from "../messaging/store.js";
 import { SharedMemory } from "../memory/shared-store.js";
-import { TeamManager } from "../orchestration/team.js";
+import { ProjectManager } from "../projects/manager.js";
 import { PipelineManager } from "../orchestration/pipeline.js";
-import { runCoordinatedTask } from "../orchestration/coordinator.js";
+import { syncClaudeAgents, discoverClaudeAgents } from "../agents/claude-discovery.js";
 
 type HandlerFn = (req: GatewayRequest) => Promise<unknown> | unknown;
 
@@ -53,7 +53,8 @@ register("status", () => {
       status: a.status,
       model: a.config.model,
       role: a.config.role ?? "custom",
-      team: a.config.team,
+      projectId: a.config.projectId,
+      source: a.config.source ?? "config",
       lastHeartbeat: a.lastHeartbeat,
       lastHeartbeatResult: a.lastHeartbeatResult,
       lastActivity: a.lastActivity,
@@ -78,7 +79,7 @@ register("status", () => {
       pid: r.pid,
       startedAt: r.startedAt,
     })),
-    teams: TeamManager.getInstance().getAllTeams(),
+    projects: ProjectManager.getInstance().getAllProjects(),
     pipelines: PipelineManager.getInstance().getAllPipelines().length,
     messages: MessageStore.getInstance().getAll(0).length,
     sharedMemory: SharedMemory.getInstance().list().length,
@@ -93,7 +94,7 @@ register("agents.list", () => {
     name: a.config.name,
     model: a.config.model,
     role: a.config.role ?? "custom",
-    team: a.config.team,
+    projectId: a.config.projectId,
     capabilities: a.config.capabilities,
     status: a.status,
     heartbeat: a.config.heartbeat,
@@ -103,6 +104,8 @@ register("agents.list", () => {
     runCount: a.runCount,
     heartbeatCount: a.heartbeatCount,
     createdAt: a.config.createdAt,
+    source: a.config.source ?? "config",
+    sourceFile: a.config.sourceFile,
   }));
 });
 
@@ -163,6 +166,29 @@ register("heartbeat.schedules", () => {
     intervalMs: s.intervalMs,
     nextRunAt: s.nextRunAt,
     enabled: s.enabled,
+  }));
+});
+
+// ── Heartbeat History (for Airflow-style grid) ──
+
+register("heartbeat.history", (req) => {
+  const { agentId, limit } = (req.params ?? {}) as { agentId?: string; limit?: number };
+  const mgr = AgentManager.getInstance();
+  // Get recent logs of type "heartbeat" or "task" for the grid view
+  const logs = mgr.getLogs(agentId, limit ?? 100);
+  return logs.map((l) => ({
+    id: l.id,
+    agentId: l.agentId,
+    type: l.type,
+    status: l.error ? "failed" : l.isHeartbeatOk ? "success" : l.type === "heartbeat" ? "warning" : "success",
+    startedAt: l.startedAt,
+    completedAt: l.completedAt,
+    durationMs: l.completedAt - l.startedAt,
+    exitCode: l.exitCode,
+    isHeartbeatOk: l.isHeartbeatOk,
+    error: l.error,
+    promptPreview: l.prompt.slice(0, 100),
+    responsePreview: l.response.slice(0, 200),
   }));
 });
 
@@ -238,67 +264,94 @@ register("messages.broadcast", (req) => {
   return MessageStore.getInstance().broadcast(from, content);
 });
 
-// ── Teams ──
+// ── Projects ──
 
-register("teams.create", (req) => {
-  const { name, description } = req.params as { name: string; description?: string };
+register("projects.create", (req) => {
+  const { name, description, githubRepo, localPath } = req.params as {
+    name: string;
+    description?: string;
+    githubRepo?: string;
+    localPath?: string;
+  };
   if (!name?.trim()) throw { code: ErrorCodes.BAD_REQUEST, message: "name required" };
-  return TeamManager.getInstance().createTeam(name, description);
+  return ProjectManager.getInstance().createProject({
+    name: name.trim(),
+    description,
+    githubRepo,
+    localPath,
+  });
 });
 
-register("teams.list", () => {
-  return TeamManager.getInstance().getAllTeams();
+register("projects.list", () => {
+  return ProjectManager.getInstance().getAllProjects();
 });
 
-register("teams.get", (req) => {
-  const { teamId } = req.params as { teamId: string };
-  const team = TeamManager.getInstance().getTeam(teamId);
-  if (!team) throw { code: ErrorCodes.NOT_FOUND, message: "Team not found" };
-  return team;
+register("projects.get", (req) => {
+  const { projectId } = req.params as { projectId: string };
+  const project = ProjectManager.getInstance().getProject(projectId);
+  if (!project) throw { code: ErrorCodes.NOT_FOUND, message: "Project not found" };
+  return project;
 });
 
-register("teams.addMember", (req) => {
-  const { teamId, agentId } = req.params as { teamId: string; agentId: string };
-  const ok = TeamManager.getInstance().addMember(teamId, agentId);
-  if (!ok) throw { code: ErrorCodes.BAD_REQUEST, message: "Failed to add member" };
-  return { added: true };
+register("projects.update", (req) => {
+  const { projectId, ...updates } = req.params as { projectId: string } & Record<string, unknown>;
+  const project = ProjectManager.getInstance().updateProject(projectId, updates);
+  if (!project) throw { code: ErrorCodes.NOT_FOUND, message: "Project not found" };
+  return project;
 });
 
-register("teams.removeMember", (req) => {
-  const { teamId, agentId } = req.params as { teamId: string; agentId: string };
-  const ok = TeamManager.getInstance().removeMember(teamId, agentId);
-  if (!ok) throw { code: ErrorCodes.NOT_FOUND, message: "Member not found" };
+register("projects.remove", (req) => {
+  const { projectId } = req.params as { projectId: string };
+  const removed = ProjectManager.getInstance().removeProject(projectId);
+  if (!removed) throw { code: ErrorCodes.NOT_FOUND, message: "Project not found" };
   return { removed: true };
 });
 
-register("teams.setCoordinator", (req) => {
-  const { teamId, agentId } = req.params as { teamId: string; agentId: string };
-  const ok = TeamManager.getInstance().setCoordinator(teamId, agentId);
-  if (!ok) throw { code: ErrorCodes.NOT_FOUND, message: "Team not found" };
-  return { coordinator: agentId };
+register("projects.linkAgent", (req) => {
+  const { projectId, agentId } = req.params as { projectId: string; agentId: string };
+  const ok = ProjectManager.getInstance().linkAgent(projectId, agentId);
+  if (!ok) throw { code: ErrorCodes.BAD_REQUEST, message: "Failed to link agent" };
+  return { linked: true };
 });
 
-register("teams.disband", (req) => {
-  const { teamId } = req.params as { teamId: string };
-  const ok = TeamManager.getInstance().disbandTeam(teamId);
-  if (!ok) throw { code: ErrorCodes.NOT_FOUND, message: "Team not found" };
-  return { disbanded: true };
+register("projects.unlinkAgent", (req) => {
+  const { projectId, agentId } = req.params as { projectId: string; agentId: string };
+  const ok = ProjectManager.getInstance().unlinkAgent(projectId, agentId);
+  if (!ok) throw { code: ErrorCodes.NOT_FOUND, message: "Agent not found in project" };
+  return { unlinked: true };
 });
 
-register("teams.members", (req) => {
-  const { teamId } = req.params as { teamId: string };
-  return TeamManager.getInstance().getTeamMembers(teamId).map((a) => ({
+register("projects.agents", (req) => {
+  const { projectId } = req.params as { projectId: string };
+  return ProjectManager.getInstance().getProjectAgents(projectId).map((a) => ({
     id: a.config.id,
     name: a.config.name,
     role: a.config.role,
+    model: a.config.model,
     status: a.status,
+    source: a.config.source ?? "config",
   }));
 });
 
-register("teams.run", async (req) => {
-  const { teamId, task, maxRounds } = req.params as { teamId: string; task: string; maxRounds?: number };
-  if (!task?.trim()) throw { code: ErrorCodes.BAD_REQUEST, message: "task required" };
-  return runCoordinatedTask(teamId, task, { maxRounds });
+// ── Claude Agent Discovery ──
+
+register("claude.discover", () => {
+  const agents = discoverClaudeAgents();
+  return agents.map((a) => ({
+    filename: a.filename,
+    name: a.name,
+    description: a.description.slice(0, 200),
+    model: a.model,
+  }));
+});
+
+register("claude.sync", () => {
+  const result = syncClaudeAgents();
+  return {
+    created: result.created,
+    updated: result.updated,
+    total: result.discovered.length,
+  };
 });
 
 // ── Pipelines ──

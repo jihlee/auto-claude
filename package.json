@@ -1,7 +1,7 @@
 {
   "name": "claude-pulse",
-  "version": "0.1.0",
-  "description": "Heart beating agent management tool that orchestrates Claude Code CLI agents",
+  "version": "0.3.0",
+  "description": "Project-centric agent orchestration for Claude Code CLI",
   "type": "module",
   "bin": {
     "claude-pulse": "./dist/cli.js"

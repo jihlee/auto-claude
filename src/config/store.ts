@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { paths, ensureDirectories } from "./paths.js";
-import { AppConfigSchema, type AppConfig, type AgentConfig } from "./schema.js";
+import { AppConfigSchema, type AppConfig, type AgentConfig, type ProjectConfig } from "./schema.js";
 
 let cachedConfig: AppConfig | null = null;
 
@@ -58,4 +58,43 @@ export function removeAgent(agentId: string): boolean {
   if (config.agents.length === before) return false;
   saveConfig(config);
   return true;
+}
+
+// ── Project CRUD ──
+
+export function addProject(project: ProjectConfig): void {
+  const config = loadConfig();
+  config.projects.push(project);
+  saveConfig(config);
+}
+
+export function removeProject(projectId: string): boolean {
+  const config = loadConfig();
+  const before = config.projects.length;
+  config.projects = config.projects.filter((p) => p.id !== projectId);
+  if (config.projects.length === before) return false;
+  // Unlink agents from this project
+  for (const agent of config.agents) {
+    if (agent.projectId === projectId) {
+      agent.projectId = undefined;
+    }
+  }
+  saveConfig(config);
+  return true;
+}
+
+export function updateProject(projectId: string, updates: Partial<ProjectConfig>): ProjectConfig | null {
+  const config = loadConfig();
+  const index = config.projects.findIndex((p) => p.id === projectId);
+  if (index === -1) return null;
+
+  const updated = { ...config.projects[index], ...updates };
+  config.projects[index] = updated;
+  saveConfig(config);
+  return updated;
+}
+
+export function getProject(projectId: string): ProjectConfig | null {
+  const config = loadConfig();
+  return config.projects.find((p) => p.id === projectId) ?? null;
 }

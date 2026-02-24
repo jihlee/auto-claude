@@ -3,12 +3,13 @@ import { customElement, state } from "lit/decorators.js";
 import { gateway } from "./gateway-client.js";
 import "./views/dashboard.js";
 import "./views/agents.js";
-import "./views/teams.js";
+import "./views/projects.js";
+import "./views/heartbeat-grid.js";
 import "./views/pipelines.js";
 import "./views/logs.js";
 import "./views/config.js";
 
-type View = "dashboard" | "agents" | "teams" | "pipelines" | "logs" | "config";
+type View = "dashboard" | "agents" | "projects" | "heartbeat" | "pipelines" | "logs" | "config";
 
 @customElement("pulse-app")
 export class PulseApp extends LitElement {
@@ -146,8 +147,10 @@ export class PulseApp extends LitElement {
         return html`<pulse-dashboard></pulse-dashboard>`;
       case "agents":
         return html`<pulse-agents></pulse-agents>`;
-      case "teams":
-        return html`<pulse-teams></pulse-teams>`;
+      case "projects":
+        return html`<pulse-projects></pulse-projects>`;
+      case "heartbeat":
+        return html`<pulse-heartbeat-grid></pulse-heartbeat-grid>`;
       case "pipelines":
         return html`<pulse-pipelines></pulse-pipelines>`;
       case "logs":
@@ -162,31 +165,34 @@ export class PulseApp extends LitElement {
       <div class="sidebar">
         <div class="logo">
           <h1>CLAUDE PULSE</h1>
-          <div class="subtitle">Multi-Agent Orchestration</div>
+          <div class="subtitle">Project-Centric Agent Orchestration</div>
         </div>
         <nav class="nav">
           <div class="nav-section">Overview</div>
           <button class="nav-item ${this.currentView === "dashboard" ? "active" : ""}" @click=${() => this.navigate("dashboard")}>
-            <span class="icon">◈</span> Dashboard
+            <span class="icon">&#9672;</span> Dashboard
+          </button>
+          <button class="nav-item ${this.currentView === "heartbeat" ? "active" : ""}" @click=${() => this.navigate("heartbeat")}>
+            <span class="icon">&#9638;</span> Activity Grid
           </button>
 
-          <div class="nav-section">Agents</div>
-          <button class="nav-item ${this.currentView === "agents" ? "active" : ""}" @click=${() => this.navigate("agents")}>
-            <span class="icon">◉</span> Agents
+          <div class="nav-section">Workspace</div>
+          <button class="nav-item ${this.currentView === "projects" ? "active" : ""}" @click=${() => this.navigate("projects")}>
+            <span class="icon">&#9744;</span> Projects
           </button>
-          <button class="nav-item ${this.currentView === "teams" ? "active" : ""}" @click=${() => this.navigate("teams")}>
-            <span class="icon">⊞</span> Teams
+          <button class="nav-item ${this.currentView === "agents" ? "active" : ""}" @click=${() => this.navigate("agents")}>
+            <span class="icon">&#9673;</span> Agents
           </button>
           <button class="nav-item ${this.currentView === "pipelines" ? "active" : ""}" @click=${() => this.navigate("pipelines")}>
-            <span class="icon">▷</span> Pipelines
+            <span class="icon">&#9655;</span> Pipelines
           </button>
 
           <div class="nav-section">System</div>
           <button class="nav-item ${this.currentView === "logs" ? "active" : ""}" @click=${() => this.navigate("logs")}>
-            <span class="icon">≡</span> Logs
+            <span class="icon">&#8801;</span> Logs
           </button>
           <button class="nav-item ${this.currentView === "config" ? "active" : ""}" @click=${() => this.navigate("config")}>
-            <span class="icon">⚙</span> Config
+            <span class="icon">&#9881;</span> Config
           </button>
         </nav>
         <div class="status-bar">
