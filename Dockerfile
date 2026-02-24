@@ -18,6 +18,10 @@ COPY ui/ ui/
 # Build
 RUN bunx tsdown && cd ui && bunx vite build
 
+# Fix UI path: bundled dist/cli.js resolves ../../ui/dist -> /ui/dist
+# Original source at src/gateway/ needs ../../ui/dist, but bundle is at dist/cli.js
+RUN ln -s /app/ui /ui
+
 # Install Claude Code CLI (user must provide ANTHROPIC_API_KEY)
 RUN bun install -g @anthropic-ai/claude-code || true
 
