@@ -1,0 +1,38 @@
+{
+  "name": "claude-pulse",
+  "version": "0.1.0",
+  "description": "Heart beating agent management tool that orchestrates Claude Code CLI agents",
+  "type": "module",
+  "bin": {
+    "claude-pulse": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "build:ui": "cd ui && npm run build",
+    "dev": "tsx src/cli.ts",
+    "dev:ui": "cd ui && npm run dev",
+    "start": "node dist/cli.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "commander": "^13.1.0",
+    "express": "^5.0.1",
+    "ws": "^8.18.0",
+    "zod": "^3.24.2",
+    "croner": "^9.0.0",
+    "nanoid": "^5.1.2",
+    "tree-kill": "^1.2.2",
+    "chalk": "^5.4.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.12.0",
+    "@types/express": "^5.0.0",
+    "@types/ws": "^8.5.14",
+    "tsdown": "^0.12.3",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

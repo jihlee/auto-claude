@@ -1,0 +1,289 @@
+import { createServer, type Server as HttpServer } from "node:http";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { existsSync, readFileSync } from "node:fs";
+import express, { type Request, type Response } from "express";
+import { WebSocketServer, WebSocket } from "ws";
+import { nanoid } from "nanoid";
+import { AgentManager } from "../agents/manager.js";
+import { HeartbeatRunner } from "../heartbeat/runner.js";
+import { MessageStore } from "../messaging/store.js";
+import { SharedMemory } from "../memory/shared-store.js";
+import { TeamManager } from "../orchestration/team.js";
+import { PipelineManager } from "../orchestration/pipeline.js";
+import {
+  parseFrame,
+  makeResponse,
+  makeError,
+  makeEvent,
+  ErrorCodes,
+  type GatewayRequest,
+  type GatewayEvent,
+} from "./protocol.js";
+import { getHandler } from "./handlers.js";
+import type { GatewayConfig } from "../config/schema.js";
+
+interface ConnectedClient {
+  id: string;
+  ws: WebSocket;
+  authenticated: boolean;
+  connectedAt: number;
+}
+
+export class GatewayServer {
+  private app: ReturnType<typeof express>;
+  private httpServer: HttpServer;
+  private wss: WebSocketServer;
+  private clients = new Map<string, ConnectedClient>();
+  private eventSeq = 0;
+  private config: GatewayConfig;
+
+  constructor(config: GatewayConfig) {
+    this.config = config;
+    this.app = express();
+    this.httpServer = createServer(this.app);
+    this.wss = new WebSocketServer({ server: this.httpServer });
+    this.wss.on("error", () => {
+      // Handled by httpServer error handler
+    });
+
+    this.setupHttp();
+    this.setupWebSocket();
+    this.setupEventForwarding();
+  }
+
+  private setupHttp(): void {
+    this.app.use(express.json());
+
+    // Health endpoint
+    this.app.get("/health", (_req: Request, res: Response) => {
+      const mgr = AgentManager.getInstance();
+      res.json({
+        status: "ok",
+        uptime: process.uptime(),
+        agents: mgr.getAllAgents().length,
+        clients: this.clients.size,
+      });
+    });
+
+    // REST API for agents (fallback for non-WS clients)
+    this.app.get("/api/agents", (_req: Request, res: Response) => {
+      const agents = AgentManager.getInstance().getAllAgents();
+      res.json(agents.map((a) => ({
+        id: a.config.id,
+        name: a.config.name,
+        model: a.config.model,
+        status: a.status,
+        lastHeartbeat: a.lastHeartbeat,
+        lastActivity: a.lastActivity,
+        runCount: a.runCount,
+        heartbeatCount: a.heartbeatCount,
+      })));
+    });
+
+    this.app.get("/api/status", (_req: Request, res: Response) => {
+      const handler = getHandler("status");
+      if (handler) {
+        const result = handler({ type: "req", id: "http", method: "status" });
+        Promise.resolve(result).then((data) => res.json(data));
+      } else {
+        res.status(500).json({ error: "Handler not found" });
+      }
+    });
+
+    this.app.get("/api/logs", (req: Request, res: Response) => {
+      const agentId = req.query.agentId as string | undefined;
+      const limit = parseInt(req.query.limit as string) || 50;
+      const logs = AgentManager.getInstance().getLogs(agentId, limit);
+      res.json(logs);
+    });
+
+    // Serve UI static files
+    const uiDistPath = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "ui", "dist");
+    if (existsSync(uiDistPath)) {
+      this.app.use("/", express.static(uiDistPath));
+      // SPA fallback
+      this.app.get("/{*path}", (_req: Request, res: Response) => {
+        const indexPath = join(uiDistPath, "index.html");
+        if (existsSync(indexPath)) {
+          res.sendFile(indexPath);
+        } else {
+          res.status(404).send("UI not built. Run: npm run build:ui");
+        }
+      });
+    } else {
+      this.app.get("/", (_req: Request, res: Response) => {
+        res.send(
+          `<html><body style="font-family:monospace;padding:2em;">
+           <h1>Claude Pulse Gateway</h1>
+           <p>UI not built yet. Run: <code>npm run build:ui</code></p>
+           <p><a href="/health">/health</a> | <a href="/api/status">/api/status</a> | <a href="/api/agents">/api/agents</a></p>
+           </body></html>`
+        );
+      });
+    }
+  }
+
+  private setupWebSocket(): void {
+    this.wss.on("connection", (ws) => {
+      const clientId = nanoid(8);
+      const client: ConnectedClient = {
+        id: clientId,
+        ws,
+        authenticated: !this.config.auth.token, // Auto-auth if no token set
+        connectedAt: Date.now(),
+      };
+
+      this.clients.set(clientId, client);
+      console.log(`[gateway] Client connected: ${clientId} (total: ${this.clients.size})`);
+
+      // Send challenge
+      this.sendToClient(client, makeEvent("connect.challenge", { clientId }));
+
+      ws.on("message", async (data) => {
+        const raw = data.toString();
+        const frame = parseFrame(raw);
+        if (!frame || frame.type !== "req") return;
+
+        const req = frame as GatewayRequest;
+
+        // Handle auth
+        if (req.method === "connect") {
+          const params = req.params as { token?: string } | undefined;
+          if (this.config.auth.token && params?.token !== this.config.auth.token) {
+            this.sendToClient(client, makeError(req.id, ErrorCodes.UNAUTHORIZED, "Invalid token"));
+            ws.close();
+            return;
+          }
+          client.authenticated = true;
+          this.sendToClient(client, makeResponse(req.id, { status: "hello-ok", clientId }));
+          return;
+        }
+
+        // Require auth for all other methods
+        if (!client.authenticated) {
+          this.sendToClient(client, makeError(req.id, ErrorCodes.UNAUTHORIZED, "Not authenticated"));
+          return;
+        }
+
+        // Route to handler
+        const handler = getHandler(req.method);
+        if (!handler) {
+          this.sendToClient(client, makeError(req.id, ErrorCodes.NOT_FOUND, `Unknown method: ${req.method}`));
+          return;
+        }
+
+        try {
+          const result = await handler(req);
+          this.sendToClient(client, makeResponse(req.id, result));
+        } catch (err: unknown) {
+          if (err && typeof err === "object" && "code" in err && "message" in err) {
+            const e = err as { code: number; message: string };
+            this.sendToClient(client, makeError(req.id, e.code, e.message));
+          } else {
+            const message = err instanceof Error ? err.message : String(err);
+            this.sendToClient(client, makeError(req.id, ErrorCodes.INTERNAL, message));
+          }
+        }
+      });
+
+      ws.on("close", () => {
+        this.clients.delete(clientId);
+        console.log(`[gateway] Client disconnected: ${clientId} (total: ${this.clients.size})`);
+      });
+
+      ws.on("error", (err) => {
+        console.error(`[gateway] Client error: ${clientId}`, err.message);
+        this.clients.delete(clientId);
+      });
+    });
+  }
+
+  private setupEventForwarding(): void {
+    const mgr = AgentManager.getInstance();
+    const hb = HeartbeatRunner.getInstance();
+    const msgStore = MessageStore.getInstance();
+    const sharedMem = SharedMemory.getInstance();
+    const teamMgr = TeamManager.getInstance();
+    const pipelineMgr = PipelineManager.getInstance();
+
+    mgr.on("agent-event", (event) => {
+      this.broadcast(makeEvent("agent", event));
+    });
+
+    hb.on("heartbeat-event", (event) => {
+      this.broadcast(makeEvent("heartbeat", event));
+    });
+
+    msgStore.on("message-event", (event) => {
+      this.broadcast(makeEvent("message", event));
+    });
+
+    sharedMem.on("memory-event", (event) => {
+      this.broadcast(makeEvent("memory", event));
+    });
+
+    teamMgr.on("team-event", (event) => {
+      this.broadcast(makeEvent("team", event));
+    });
+
+    pipelineMgr.on("pipeline-event", (event) => {
+      this.broadcast(makeEvent("pipeline", event));
+    });
+  }
+
+  private broadcast(event: GatewayEvent): void {
+    event.seq = ++this.eventSeq;
+    const data = JSON.stringify(event);
+    for (const client of this.clients.values()) {
+      if (client.authenticated && client.ws.readyState === WebSocket.OPEN) {
+        client.ws.send(data);
+      }
+    }
+  }
+
+  private sendToClient(client: ConnectedClient, frame: unknown): void {
+    if (client.ws.readyState === WebSocket.OPEN) {
+      client.ws.send(JSON.stringify(frame));
+    }
+  }
+
+  async start(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      this.httpServer.on("error", (err: NodeJS.ErrnoException) => {
+        if (err.code === "EADDRINUSE") {
+          console.error(`[gateway] Port ${this.config.port} already in use. Stop existing server or use --port <port>`);
+        } else {
+          console.error(`[gateway] Server error:`, err.message);
+        }
+        reject(err);
+      });
+      this.httpServer.listen(this.config.port, this.config.host, () => {
+        console.log(`[gateway] Server running at http://${this.config.host}:${this.config.port}`);
+        console.log(`[gateway] WebSocket at ws://${this.config.host}:${this.config.port}`);
+        resolve();
+      });
+    });
+  }
+
+  async stop(): Promise<void> {
+    const hb = HeartbeatRunner.getInstance();
+    hb.stop();
+
+    const supervisor = (await import("../process/supervisor.js")).ProcessSupervisor.getInstance();
+    await supervisor.killAll();
+
+    for (const client of this.clients.values()) {
+      client.ws.close();
+    }
+
+    return new Promise((resolve) => {
+      this.wss.close(() => {
+        this.httpServer.close(() => {
+          console.log("[gateway] Server stopped");
+          resolve();
+        });
+      });
+    });
+  }
+}

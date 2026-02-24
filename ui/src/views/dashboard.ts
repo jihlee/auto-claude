@@ -1,0 +1,336 @@
+import { LitElement, html, css } from "lit";
+import { customElement, state } from "lit/decorators.js";
+import { gateway } from "../gateway-client.js";
+
+interface AgentInfo {
+  id: string;
+  name: string;
+  status: string;
+  model: string;
+  role: string;
+  team?: string;
+  lastHeartbeat: number | null;
+  lastHeartbeatResult: string | null;
+  lastActivity: number | null;
+  lastError: string | null;
+  runCount: number;
+  heartbeatCount: number;
+  heartbeatEnabled: boolean;
+  heartbeatInterval: number;
+}
+
+interface HealthInfo {
+  status: string;
+  uptime: number;
+  agents: number;
+  running: number;
+  memoryMB: number;
+}
+
+@customElement("pulse-dashboard")
+export class PulseDashboard extends LitElement {
+  @state() private agents: AgentInfo[] = [];
+  @state() private health: HealthInfo | null = null;
+  @state() private loading = true;
+  @state() private teamCount = 0;
+  @state() private messageCount = 0;
+  @state() private pipelineCount = 0;
+  @state() private memoryCount = 0;
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private unsubscribers: (() => void)[] = [];
+
+  static styles = css`
+    :host { display: block; }
+
+    h2 {
+      font-size: 18px;
+      font-weight: 700;
+      margin-bottom: 20px;
+      color: var(--text);
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .stat-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+
+    .stat-label {
+      font-size: 10px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+
+    .stat-value {
+      font-size: 24px;
+      font-weight: 700;
+      margin-top: 4px;
+    }
+
+    .stat-value.green { color: var(--green); }
+    .stat-value.yellow { color: var(--yellow); }
+    .stat-value.blue { color: var(--blue); }
+    .stat-value.accent { color: var(--accent-light); }
+
+    .agent-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 12px;
+    }
+
+    .agent-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      transition: border-color 0.15s;
+    }
+
+    .agent-card:hover {
+      border-color: var(--accent);
+    }
+
+    .agent-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    .agent-name {
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .status-badge {
+      font-size: 10px;
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+
+    .status-idle { background: rgba(0,210,160,0.15); color: var(--green); }
+    .status-running { background: rgba(255,192,72,0.15); color: var(--yellow); }
+    .status-heartbeat { background: rgba(108,92,231,0.15); color: var(--accent-light); }
+    .status-error { background: rgba(255,82,82,0.15); color: var(--red); }
+    .status-disabled { background: rgba(136,136,153,0.15); color: var(--text-dim); }
+
+    .agent-meta {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      font-size: 11px;
+    }
+
+    .meta-item {
+      color: var(--text-dim);
+    }
+
+    .meta-item span {
+      color: var(--text);
+    }
+
+    .heartbeat-indicator {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 10px;
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      animation: pulse 2s ease-in-out infinite;
+    }
+
+    .pulse-dot.off { background: var(--text-dim); animation: none; }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 0.4; transform: scale(0.8); }
+      50% { opacity: 1; transform: scale(1.2); }
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 40px;
+      color: var(--text-dim);
+      font-size: 12px;
+    }
+
+    .empty-state .big {
+      font-size: 32px;
+      margin-bottom: 8px;
+    }
+
+    .error-msg {
+      font-size: 10px;
+      color: var(--red);
+      margin-top: 6px;
+      word-break: break-all;
+    }
+
+    .loading {
+      text-align: center;
+      padding: 40px;
+      color: var(--text-dim);
+    }
+  `;
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this.fetchData();
+    this.pollTimer = setInterval(() => this.fetchData(), 5000);
+
+    const unsub = gateway.on("agent", () => {
+      this.fetchData();
+    });
+    this.unsubscribers.push(unsub);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    for (const unsub of this.unsubscribers) unsub();
+  }
+
+  private async fetchData(): Promise<void> {
+    if (!gateway.connected) return;
+    try {
+      const [status, healthData] = await Promise.all([
+        gateway.request("status"),
+        gateway.request("health"),
+      ]);
+      this.agents = status.agents ?? [];
+      this.teamCount = status.teams?.length ?? 0;
+      this.messageCount = status.messages ?? 0;
+      this.pipelineCount = status.pipelines ?? 0;
+      this.memoryCount = status.sharedMemory ?? 0;
+      this.health = healthData;
+      this.loading = false;
+    } catch {
+      // Will retry on next poll
+    }
+  }
+
+  private formatTime(ts: number | null): string {
+    if (!ts) return "never";
+    const diff = Date.now() - ts;
+    if (diff < 60000) return `${Math.floor(diff / 1000)}s ago`;
+    if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
+    return `${Math.floor(diff / 3600000)}h ago`;
+  }
+
+  render() {
+    if (this.loading) {
+      return html`<div class="loading">Connecting to gateway...</div>`;
+    }
+
+    const running = this.agents.filter((a) => a.status === "running" || a.status === "heartbeat").length;
+    const totalRuns = this.agents.reduce((s, a) => s + a.runCount, 0);
+    const totalHeartbeats = this.agents.reduce((s, a) => s + a.heartbeatCount, 0);
+
+    return html`
+      <h2>Dashboard</h2>
+
+      <div class="stats">
+        <div class="stat-card">
+          <div class="stat-label">Agents</div>
+          <div class="stat-value accent">${this.agents.length}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Running</div>
+          <div class="stat-value yellow">${running}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Total Runs</div>
+          <div class="stat-value blue">${totalRuns}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Heartbeats</div>
+          <div class="stat-value green">${totalHeartbeats}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Teams</div>
+          <div class="stat-value accent">${this.teamCount}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Messages</div>
+          <div class="stat-value blue">${this.messageCount}</div>
+        </div>
+        ${this.health
+          ? html`
+              <div class="stat-card">
+                <div class="stat-label">Uptime</div>
+                <div class="stat-value accent">${Math.floor(this.health.uptime / 60)}m</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-label">Memory</div>
+                <div class="stat-value blue">${this.health.memoryMB}MB</div>
+              </div>
+            `
+          : ""}
+      </div>
+
+      ${this.agents.length === 0
+        ? html`
+            <div class="empty-state">
+              <div class="big">◈</div>
+              <p>No agents configured yet.</p>
+              <p style="margin-top:8px">Use the Agents tab to create one, or run:</p>
+              <p style="margin-top:4px;color:var(--accent-light)">claude-pulse agent add --name my-agent</p>
+            </div>
+          `
+        : html`
+            <h2 style="margin-top:8px">Agents</h2>
+            <div class="agent-grid">
+              ${this.agents.map(
+                (agent) => html`
+                  <div class="agent-card">
+                    <div class="agent-header">
+                      <span class="agent-name">${agent.name}</span>
+                      <span class="status-badge status-${agent.status}">${agent.status}</span>
+                    </div>
+                    <div class="agent-meta">
+                      <div class="meta-item">Model: <span>${agent.model}</span></div>
+                      <div class="meta-item">Role: <span>${agent.role}</span></div>
+                      <div class="meta-item">ID: <span>${agent.id}</span></div>
+                      <div class="meta-item">Runs: <span>${agent.runCount} / ${agent.heartbeatCount} HB</span></div>
+                      <div class="meta-item">Last active: <span>${this.formatTime(agent.lastActivity)}</span></div>
+                      <div class="meta-item">Last HB: <span>${this.formatTime(agent.lastHeartbeat)}</span></div>
+                    </div>
+                    <div class="heartbeat-indicator">
+                      <span class="pulse-dot ${agent.heartbeatEnabled ? "" : "off"}"></span>
+                      ${agent.heartbeatEnabled
+                        ? `Heartbeat every ${agent.heartbeatInterval}m`
+                        : "Heartbeat disabled"}
+                    </div>
+                    ${agent.lastError
+                      ? html`<div class="error-msg">${agent.lastError}</div>`
+                      : ""}
+                    ${agent.lastHeartbeatResult && agent.lastHeartbeatResult !== "HEARTBEAT_OK"
+                      ? html`<div style="margin-top:8px;font-size:11px;color:var(--text-dim);border-top:1px solid var(--border);padding-top:8px;">
+                          Last: ${agent.lastHeartbeatResult.slice(0, 120)}${agent.lastHeartbeatResult.length > 120 ? "..." : ""}
+                        </div>`
+                      : ""}
+                  </div>
+                `
+              )}
+            </div>
+          `}
+    `;
+  }
+}
