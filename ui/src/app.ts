@@ -18,6 +18,7 @@ export class PulseApp extends LitElement {
   @state() private viewParam = "";
   @state() private connected = false;
   @state() private online = navigator.onLine;
+  @state() private sidebarOpen = false;
 
   static styles = css`
     :host {
@@ -27,6 +28,28 @@ export class PulseApp extends LitElement {
       color: var(--text);
     }
 
+    /* ── Mobile top bar ── */
+    .mobile-header {
+      display: none;
+      position: fixed; top: 0; left: 0; right: 0; z-index: 101;
+      height: 48px;
+      background: var(--bg-card); border-bottom: 1px solid var(--border);
+      align-items: center; padding: 0 12px; gap: 10px;
+    }
+    .hamburger {
+      background: none; border: none; color: var(--text); font-size: 22px;
+      cursor: pointer; padding: 4px 8px; line-height: 1;
+    }
+    .mobile-header h1 { font-size: 13px; font-weight: 700; color: var(--accent-light); }
+    .mobile-header .status-dot { width: 6px; height: 6px; border-radius: 50%; margin-left: auto; }
+
+    /* ── Overlay ── */
+    .overlay {
+      display: none; position: fixed; inset: 0; z-index: 199;
+      background: rgba(0,0,0,0.5);
+    }
+
+    /* ── Sidebar ── */
     .sidebar {
       width: 220px;
       background: var(--bg-card);
@@ -127,6 +150,22 @@ export class PulseApp extends LitElement {
       overflow-y: auto;
       padding: 24px;
     }
+
+    /* ── Mobile breakpoint ── */
+    @media (max-width: 768px) {
+      .mobile-header { display: flex; }
+
+      .sidebar {
+        position: fixed; top: 0; left: 0; bottom: 0; z-index: 200;
+        transform: translateX(-100%);
+        transition: transform 0.25s ease;
+      }
+      .sidebar.open { transform: translateX(0); }
+
+      .overlay.visible { display: block; }
+
+      .main { padding: 60px 12px 16px; }
+    }
   `;
 
   connectedCallback(): void {
@@ -150,6 +189,7 @@ export class PulseApp extends LitElement {
 
   private navigate(view: View): void {
     this.currentView = view;
+    this.sidebarOpen = false;
   }
 
   private renderView() {
@@ -173,46 +213,57 @@ export class PulseApp extends LitElement {
     }
   }
 
-  render() {
+  private renderNav() {
     return html`
-      <div class="sidebar">
-        <div class="logo">
-          <h1>CLAUDE PULSE</h1>
-          <div class="subtitle">Project-Centric Agent Orchestration</div>
-        </div>
-        <nav class="nav">
-          <div class="nav-section">Overview</div>
-          <button class="nav-item ${this.currentView === "dashboard" ? "active" : ""}" @click=${() => this.navigate("dashboard")}>
-            <span class="icon">&#9672;</span> Dashboard
-          </button>
-          <button class="nav-item ${this.currentView === "heartbeat" ? "active" : ""}" @click=${() => this.navigate("heartbeat")}>
-            <span class="icon">&#9638;</span> Activity Grid
-          </button>
-
-          <div class="nav-section">Workspace</div>
-          <button class="nav-item ${this.currentView === "projects" ? "active" : ""}" @click=${() => this.navigate("projects")}>
-            <span class="icon">&#9744;</span> Projects
-          </button>
-          <button class="nav-item ${this.currentView === "sessions" ? "active" : ""}" @click=${() => this.navigate("sessions")}>
-            <span class="icon">&#9654;</span> Claude Remote
-          </button>
-          <button class="nav-item ${this.currentView === "agents" ? "active" : ""}" @click=${() => this.navigate("agents")}>
-            <span class="icon">&#9673;</span> Agents
-          </button>
-
-          <div class="nav-section">System</div>
-          <button class="nav-item ${this.currentView === "logs" ? "active" : ""}" @click=${() => this.navigate("logs")}>
-            <span class="icon">&#8801;</span> Logs
-          </button>
-          <button class="nav-item ${this.currentView === "config" ? "active" : ""}" @click=${() => this.navigate("config")}>
-            <span class="icon">&#9881;</span> Config
-          </button>
-        </nav>
-        <div class="status-bar">
-          <span class="status-dot ${this.connected && this.online ? "connected" : ""}"></span>
-          ${!this.online ? "Offline" : this.connected ? "Connected" : "Disconnected"}
-        </div>
+      <div class="logo">
+        <h1>CLAUDE PULSE</h1>
+        <div class="subtitle">Project-Centric Agent Orchestration</div>
       </div>
+      <nav class="nav">
+        <div class="nav-section">Overview</div>
+        <button class="nav-item ${this.currentView === "dashboard" ? "active" : ""}" @click=${() => this.navigate("dashboard")}>
+          <span class="icon">&#9672;</span> Dashboard
+        </button>
+        <button class="nav-item ${this.currentView === "heartbeat" ? "active" : ""}" @click=${() => this.navigate("heartbeat")}>
+          <span class="icon">&#9638;</span> Activity Grid
+        </button>
+
+        <div class="nav-section">Workspace</div>
+        <button class="nav-item ${this.currentView === "projects" ? "active" : ""}" @click=${() => this.navigate("projects")}>
+          <span class="icon">&#9744;</span> Projects
+        </button>
+        <button class="nav-item ${this.currentView === "sessions" ? "active" : ""}" @click=${() => this.navigate("sessions")}>
+          <span class="icon">&#9654;</span> Claude Remote
+        </button>
+        <button class="nav-item ${this.currentView === "agents" ? "active" : ""}" @click=${() => this.navigate("agents")}>
+          <span class="icon">&#9673;</span> Agents
+        </button>
+
+        <div class="nav-section">System</div>
+        <button class="nav-item ${this.currentView === "logs" ? "active" : ""}" @click=${() => this.navigate("logs")}>
+          <span class="icon">&#8801;</span> Logs
+        </button>
+        <button class="nav-item ${this.currentView === "config" ? "active" : ""}" @click=${() => this.navigate("config")}>
+          <span class="icon">&#9881;</span> Config
+        </button>
+      </nav>
+      <div class="status-bar">
+        <span class="status-dot ${this.connected && this.online ? "connected" : ""}"></span>
+        ${!this.online ? "Offline" : this.connected ? "Connected" : "Disconnected"}
+      </div>
+    `;
+  }
+
+  render() {
+    const isConn = this.connected && this.online;
+    return html`
+      <div class="mobile-header">
+        <button class="hamburger" @click=${() => (this.sidebarOpen = !this.sidebarOpen)}>&#9776;</button>
+        <h1>CLAUDE PULSE</h1>
+        <span class="status-dot ${isConn ? "connected" : ""}"></span>
+      </div>
+      <div class="overlay ${this.sidebarOpen ? "visible" : ""}" @click=${() => (this.sidebarOpen = false)}></div>
+      <div class="sidebar ${this.sidebarOpen ? "open" : ""}">${this.renderNav()}</div>
       <main class="main">${this.renderView()}</main>
     `;
   }
