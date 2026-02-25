@@ -103,7 +103,12 @@ export class GatewayServer {
     this.app.post("/api/webhooks/linear", handleLinearWebhook);
 
     // Serve UI static files
-    const uiDistPath = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "ui", "dist");
+    // Bundled layout: dist/cli.js → ../ui/dist
+    // Dev layout:     src/gateway/server.ts → ../../ui/dist
+    const baseDir = dirname(fileURLToPath(import.meta.url));
+    const bundledPath = join(baseDir, "..", "ui", "dist");
+    const devPath = join(baseDir, "..", "..", "ui", "dist");
+    const uiDistPath = existsSync(bundledPath) ? bundledPath : devPath;
     if (existsSync(uiDistPath)) {
       this.app.use("/", express.static(uiDistPath));
       // SPA fallback
