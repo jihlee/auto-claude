@@ -29,16 +29,29 @@ export function createSession(name: string): void {
 }
 
 /**
+ * Find the next unused window index in a tmux session.
+ */
+function findNextFreeIndex(session: string): number {
+  const windows = listWindows(session);
+  const used = new Set(windows.map((w) => w.index));
+  let idx = 0;
+  while (used.has(idx)) idx++;
+  return idx;
+}
+
+/**
  * Create a new window inside an existing tmux session.
+ * Explicitly targets a free window index to avoid "index N in use" errors.
  * Returns the window index.
  */
 export function createWindow(session: string, windowName: string): number {
+  const idx = findNextFreeIndex(session);
   try {
-    const output = execSync(
-      `tmux new-window -t ${shellEscape(session)} -n ${shellEscape(windowName)} -P -F '#{window_index}'`,
+    execSync(
+      `tmux new-window -t ${shellEscape(session)}:${idx} -n ${shellEscape(windowName)}`,
       EXEC_OPTS,
     );
-    return parseInt(output.trim(), 10);
+    return idx;
   } catch (err) {
     throw new Error(`Failed to create tmux window "${windowName}": ${err instanceof Error ? err.message : String(err)}`);
   }

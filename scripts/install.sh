@@ -69,10 +69,12 @@ yellow "Deploying to $DEPLOY_DIR..."
 mkdir -p "$DEPLOY_DIR/dist"
 mkdir -p "$DEPLOY_DIR/ui/dist"
 
-# Backend dist
+# Backend dist (clean old build)
+rm -rf "$DEPLOY_DIR/dist/"*
 cp -r "$PROJECT_DIR/dist/"* "$DEPLOY_DIR/dist/"
 
-# UI dist
+# UI dist (clean old build to avoid stale hashed assets)
+rm -rf "$DEPLOY_DIR/ui/dist/"*
 cp -r "$PROJECT_DIR/ui/dist/"* "$DEPLOY_DIR/ui/dist/"
 
 # Minimal package.json for bun to resolve dependencies
