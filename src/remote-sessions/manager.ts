@@ -62,7 +62,8 @@ export class RemoteSessionManager extends EventEmitter {
     // Send cd + claude --worktree as a single command
     const target = `${TMUX_SESSION}:${windowIndex}`;
     const cliFlags = params.skipPermissions ? " --dangerously-skip-permissions" : "";
-    tmux.sendKeys(target, `cd ${params.projectDir} && claude${cliFlags} --worktree`);
+    const escapedDir = params.projectDir.replace(/'/g, "'\\''");
+    tmux.sendKeys(target, `cd '${escapedDir}' && claude${cliFlags} --worktree`);
 
     // Build session object
     const session: RemoteSession = {

@@ -189,6 +189,13 @@ export class PulseApp extends LitElement {
     return ["dashboard", "agents", "agent-detail", "projects", "sessions", "heartbeat", "logs", "config"].includes(v);
   }
 
+  private handleHashChange = (): void => {
+    const h = window.location.hash.slice(1);
+    if (h && this.isValidView(h)) {
+      this.currentView = h as View;
+    }
+  };
+
   connectedCallback(): void {
     super.connectedCallback();
 
@@ -196,12 +203,7 @@ export class PulseApp extends LitElement {
     if (hash && this.isValidView(hash)) {
       this.currentView = hash as View;
     }
-    window.addEventListener("hashchange", () => {
-      const h = window.location.hash.slice(1);
-      if (h && this.isValidView(h)) {
-        this.currentView = h as View;
-      }
-    });
+    window.addEventListener("hashchange", this.handleHashChange);
 
     gateway.on("connection", (data: { connected: boolean }) => {
       this.connected = data.connected;
@@ -219,6 +221,11 @@ export class PulseApp extends LitElement {
         window.location.hash = detail.view;
       }
     }) as EventListener);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    window.removeEventListener("hashchange", this.handleHashChange);
   }
 
   private navigate(view: View): void {
