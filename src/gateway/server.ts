@@ -10,7 +10,7 @@ import { HeartbeatRunner } from "../heartbeat/runner.js";
 import { MessageStore } from "../messaging/store.js";
 import { SharedMemory } from "../memory/shared-store.js";
 import { ProjectManager } from "../projects/manager.js";
-import { PipelineManager } from "../orchestration/pipeline.js";
+import { RemoteSessionManager } from "../remote-sessions/manager.js";
 import { handleLinearWebhook } from "../webhooks/linear.js";
 import {
   parseFrame,
@@ -209,7 +209,6 @@ export class GatewayServer {
     const msgStore = MessageStore.getInstance();
     const sharedMem = SharedMemory.getInstance();
     const projectMgr = ProjectManager.getInstance();
-    const pipelineMgr = PipelineManager.getInstance();
 
     mgr.on("agent-event", (event) => {
       this.broadcast(makeEvent("agent", event));
@@ -231,8 +230,10 @@ export class GatewayServer {
       this.broadcast(makeEvent("project", event));
     });
 
-    pipelineMgr.on("pipeline-event", (event) => {
-      this.broadcast(makeEvent("pipeline", event));
+    const sessionMgr = RemoteSessionManager.getInstance();
+
+    sessionMgr.on("session-event", (event) => {
+      this.broadcast(makeEvent("remote-session", event));
     });
   }
 
@@ -274,6 +275,9 @@ export class GatewayServer {
   async stop(): Promise<void> {
     const hb = HeartbeatRunner.getInstance();
     hb.stop();
+
+    const sessionMgr = RemoteSessionManager.getInstance();
+    sessionMgr.stop();
 
     const supervisor = (await import("../process/supervisor.js")).ProcessSupervisor.getInstance();
     await supervisor.killAll();

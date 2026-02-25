@@ -1,5 +1,7 @@
 import { LitElement, html, css } from "lit";
 import { customElement, state, property } from "lit/decorators.js";
+import { unsafeHTML } from "lit/directives/unsafe-html.js";
+import { marked } from "marked";
 import { gateway } from "../gateway-client.js";
 
 interface AgentDetail {
@@ -14,6 +16,7 @@ interface AgentDetail {
     source: string;
     sourceFile?: string;
     heartbeat: { enabled: boolean; intervalMinutes: number; prompt: string };
+    cronJobs?: CronJob[];
     maxConcurrent: number;
     timeoutMs: number;
     createdAt?: string;
@@ -41,6 +44,16 @@ interface RunLog {
   responsePreview: string;
 }
 
+interface CronJob {
+  id: string;
+  name: string;
+  enabled: boolean;
+  intervalMinutes: number;
+  activeHours?: { start: number; end: number };
+  taskMd: string;
+  createdAt?: string;
+}
+
 @customElement("pulse-agent-detail")
 export class PulseAgentDetail extends LitElement {
   @property({ type: String }) agentId = "";
@@ -50,10 +63,13 @@ export class PulseAgentDetail extends LitElement {
   @state() private sourceFile = "";
   @state() private runs: RunLog[] = [];
   @state() private loading = true;
-  @state() private activeTab: "overview" | "source" | "runs" = "overview";
+  @state() private activeTab: "overview" | "source" | "runs" | "cron" = "overview";
   @state() private showRunPrompt = false;
   @state() private runOutput = "";
   @state() private running = false;
+  @state() private cronJobs: CronJob[] = [];
+  @state() private editingCronJobId: string | null = null;
+  @state() private showCronCreateForm = false;
 
   static styles = css`
     :host { display: block; }
@@ -256,6 +272,22 @@ export class PulseAgentDetail extends LitElement {
 
     textarea:focus { outline: none; border-color: var(--accent); }
 
+    input[type="text"], input[type="number"] {
+      font-family: inherit;
+      font-size: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--text);
+      padding: 6px 8px;
+      box-sizing: border-box;
+    }
+
+    input[type="text"]:focus, input[type="number"]:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
     .output {
       background: var(--bg);
       border: 1px solid var(--border);
@@ -330,6 +362,128 @@ export class PulseAgentDetail extends LitElement {
       font-size: 12px;
     }
 
+    .markdown-body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+      font-size: 13px;
+      line-height: 1.7;
+      white-space: normal;
+    }
+
+    .markdown-body h1 {
+      font-size: 20px;
+      font-weight: 700;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+      margin: 20px 0 12px;
+    }
+
+    .markdown-body h2 {
+      font-size: 16px;
+      font-weight: 700;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 6px;
+      margin: 18px 0 10px;
+    }
+
+    .markdown-body h3 {
+      font-size: 14px;
+      font-weight: 600;
+      margin: 16px 0 8px;
+    }
+
+    .markdown-body h4, .markdown-body h5, .markdown-body h6 {
+      font-size: 12px;
+      font-weight: 600;
+      margin: 12px 0 6px;
+    }
+
+    .markdown-body p {
+      margin: 0 0 10px;
+    }
+
+    .markdown-body ul, .markdown-body ol {
+      margin: 0 0 10px;
+      padding-left: 24px;
+    }
+
+    .markdown-body li {
+      margin: 2px 0;
+    }
+
+    .markdown-body code {
+      font-family: 'SF Mono', 'Fira Code', 'JetBrains Mono', monospace;
+      font-size: 11px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 1px 5px;
+    }
+
+    .markdown-body pre {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px;
+      overflow-x: auto;
+      margin: 0 0 12px;
+    }
+
+    .markdown-body pre code {
+      border: none;
+      padding: 0;
+      background: none;
+      font-size: 11px;
+      line-height: 1.5;
+    }
+
+    .markdown-body blockquote {
+      margin: 0 0 10px;
+      padding: 4px 12px;
+      border-left: 3px solid var(--accent);
+      color: var(--text-dim);
+    }
+
+    .markdown-body table {
+      border-collapse: collapse;
+      width: 100%;
+      margin: 0 0 12px;
+    }
+
+    .markdown-body th, .markdown-body td {
+      border: 1px solid var(--border);
+      padding: 6px 10px;
+      font-size: 12px;
+      text-align: left;
+    }
+
+    .markdown-body th {
+      background: var(--bg);
+      font-weight: 600;
+    }
+
+    .markdown-body hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 16px 0;
+    }
+
+    .markdown-body a {
+      color: var(--accent-light);
+      text-decoration: none;
+    }
+
+    .markdown-body a:hover {
+      text-decoration: underline;
+    }
+
+    .markdown-body strong {
+      font-weight: 700;
+    }
+
+    .markdown-body img {
+      max-width: 100%;
+    }
+
     .heartbeat-prompt {
       background: var(--bg-card);
       border: 1px solid var(--border);
@@ -352,6 +506,179 @@ export class PulseAgentDetail extends LitElement {
       white-space: pre-wrap;
       line-height: 1.5;
     }
+
+    /* ── Cron Jobs ── */
+
+    .cron-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+
+    .cron-toolbar h3 {
+      font-size: 14px;
+      font-weight: 600;
+      margin: 0;
+    }
+
+    .cron-list { display: flex; flex-direction: column; gap: 8px; }
+
+    .cron-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      transition: border-color 0.15s;
+    }
+
+    .cron-card:hover { border-color: var(--accent); }
+
+    .cron-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .cron-header-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .cron-name { font-size: 13px; font-weight: 600; }
+
+    .cron-actions {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .cron-meta {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-top: 6px;
+    }
+
+    .cron-badge {
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+
+    .cron-enabled { background: rgba(0,210,160,0.15); color: var(--green); }
+    .cron-disabled { background: rgba(136,136,153,0.15); color: var(--text-dim); }
+
+    .cron-edit {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    .cron-edit .form-row {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 10px;
+      align-items: center;
+    }
+
+    .cron-edit .form-row label {
+      font-size: 11px;
+      color: var(--text-dim);
+      min-width: 80px;
+    }
+
+    .cron-edit .form-row input[type="text"],
+    .cron-edit .form-row input[type="number"] {
+      flex: 1;
+      max-width: 300px;
+    }
+
+    .cron-edit .form-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .task-md-editor {
+      width: 100%;
+      min-height: 200px;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      font-size: 12px;
+      line-height: 1.5;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      color: var(--text);
+      padding: 12px;
+      resize: vertical;
+      box-sizing: border-box;
+      tab-size: 2;
+    }
+
+    .task-md-editor:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
+    .cron-create-form {
+      background: var(--bg-card);
+      border: 1px solid var(--accent);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+
+    .cron-create-form h4 {
+      font-size: 13px;
+      font-weight: 600;
+      margin: 0 0 12px;
+    }
+
+    .toggle-switch {
+      position: relative;
+      display: inline-block;
+      width: 32px;
+      height: 18px;
+      cursor: pointer;
+    }
+
+    .toggle-switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .toggle-slider {
+      position: absolute;
+      inset: 0;
+      background: var(--border);
+      border-radius: 9px;
+      transition: background 0.2s;
+    }
+
+    .toggle-slider::before {
+      content: "";
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      left: 2px;
+      bottom: 2px;
+      background: white;
+      border-radius: 50%;
+      transition: transform 0.2s;
+    }
+
+    .toggle-switch input:checked + .toggle-slider {
+      background: var(--accent);
+    }
+
+    .toggle-switch input:checked + .toggle-slider::before {
+      transform: translateX(14px);
+    }
   `;
 
   connectedCallback(): void {
@@ -370,16 +697,18 @@ export class PulseAgentDetail extends LitElement {
   private async fetchAgent(): Promise<void> {
     if (!gateway.connected || !this.agentId) return;
     try {
-      const [agent, sourceData, runs] = await Promise.all([
+      const [agent, sourceData, runs, cronJobs] = await Promise.all([
         gateway.request("agents.get", { agentId: this.agentId }),
         gateway.request("agents.sourceContent", { agentId: this.agentId }),
         gateway.request("heartbeat.history", { agentId: this.agentId, limit: 50 }),
+        gateway.request("agents.cronJobs.list", { agentId: this.agentId }),
       ]);
       this.agent = agent;
       this.sourceContent = sourceData.content;
       this.sourceType = sourceData.type;
       this.sourceFile = sourceData.sourceFile ?? "";
       this.runs = runs;
+      this.cronJobs = cronJobs;
       this.loading = false;
     } catch (err) {
       console.error("Failed to fetch agent:", err);
@@ -450,6 +779,93 @@ export class PulseAgentDetail extends LitElement {
     return new Date(ts).toLocaleString();
   }
 
+  // ── Cron Job Methods ──
+
+  private async createCronJob(e: Event): Promise<void> {
+    e.preventDefault();
+    const form = this.shadowRoot!.querySelector(".cron-create-form") as HTMLElement;
+    const nameInput = form.querySelector<HTMLInputElement>('input[name="cron-name"]');
+    const intervalInput = form.querySelector<HTMLInputElement>('input[name="cron-interval"]');
+    const taskMdInput = form.querySelector<HTMLTextAreaElement>('textarea[name="cron-taskmd"]');
+
+    const name = nameInput?.value.trim() ?? "";
+    const intervalMinutes = parseInt(intervalInput?.value ?? "30", 10) || 30;
+    const taskMd = taskMdInput?.value ?? "";
+
+    if (!name) return;
+
+    try {
+      await gateway.request("agents.cronJobs.create", {
+        agentId: this.agentId,
+        name,
+        intervalMinutes,
+        taskMd,
+      });
+      this.showCronCreateForm = false;
+      await this.fetchAgent();
+    } catch (err) {
+      console.error("Failed to create cron job:", err);
+    }
+  }
+
+  private async updateCronJob(cronJobId: string, updates: Partial<CronJob>): Promise<void> {
+    try {
+      await gateway.request("agents.cronJobs.update", {
+        agentId: this.agentId,
+        cronJobId,
+        ...updates,
+      });
+      this.editingCronJobId = null;
+      await this.fetchAgent();
+    } catch (err) {
+      console.error("Failed to update cron job:", err);
+    }
+  }
+
+  private async removeCronJob(cronJobId: string): Promise<void> {
+    try {
+      await gateway.request("agents.cronJobs.remove", {
+        agentId: this.agentId,
+        cronJobId,
+      });
+      await this.fetchAgent();
+    } catch (err) {
+      console.error("Failed to remove cron job:", err);
+    }
+  }
+
+  private async triggerCronJob(cronJobId: string): Promise<void> {
+    try {
+      await gateway.request("agents.cronJobs.trigger", {
+        agentId: this.agentId,
+        cronJobId,
+      });
+      await this.fetchAgent();
+    } catch (err) {
+      console.error("Failed to trigger cron job:", err);
+    }
+  }
+
+  private async toggleCronJobEnabled(cronJob: CronJob): Promise<void> {
+    await this.updateCronJob(cronJob.id, { enabled: !cronJob.enabled });
+  }
+
+  private saveCronJobEdit(cronJobId: string): void {
+    const card = this.shadowRoot!.querySelector(`[data-cron-id="${cronJobId}"]`) as HTMLElement;
+    if (!card) return;
+
+    const nameInput = card.querySelector<HTMLInputElement>('input[name="edit-name"]');
+    const intervalInput = card.querySelector<HTMLInputElement>('input[name="edit-interval"]');
+    const taskMdInput = card.querySelector<HTMLTextAreaElement>('textarea[name="edit-taskmd"]');
+
+    const updates: Partial<CronJob> = {};
+    if (nameInput) updates.name = nameInput.value.trim();
+    if (intervalInput) updates.intervalMinutes = parseInt(intervalInput.value, 10) || 30;
+    if (taskMdInput) updates.taskMd = taskMdInput.value;
+
+    this.updateCronJob(cronJobId, updates);
+  }
+
   render() {
     if (this.loading) {
       return html`<div class="loading">Loading agent...</div>`;
@@ -508,6 +924,9 @@ export class PulseAgentDetail extends LitElement {
         <button class="tab ${this.activeTab === "source" ? "active" : ""}" @click=${() => (this.activeTab = "source")}>
           Source ${a.config.source === "claude" ? ".md" : "Prompt"}
         </button>
+        <button class="tab ${this.activeTab === "cron" ? "active" : ""}" @click=${() => (this.activeTab = "cron")}>
+          Cron Jobs (${this.cronJobs.length})
+        </button>
         <button class="tab ${this.activeTab === "runs" ? "active" : ""}" @click=${() => (this.activeTab = "runs")}>
           Runs (${this.runs.length})
         </button>
@@ -515,6 +934,7 @@ export class PulseAgentDetail extends LitElement {
 
       ${this.activeTab === "overview" ? this.renderOverview() : ""}
       ${this.activeTab === "source" ? this.renderSource() : ""}
+      ${this.activeTab === "cron" ? this.renderCronJobs() : ""}
       ${this.activeTab === "runs" ? this.renderRuns() : ""}
     `;
   }
@@ -560,6 +980,10 @@ export class PulseAgentDetail extends LitElement {
           <div class="meta-value">${a.config.heartbeat.enabled ? `Every ${a.config.heartbeat.intervalMinutes}m` : "Disabled"}</div>
         </div>
         <div class="meta-card">
+          <div class="meta-label">Cron Jobs</div>
+          <div class="meta-value accent">${this.cronJobs.length}</div>
+        </div>
+        <div class="meta-card">
           <div class="meta-label">Timeout</div>
           <div class="meta-value">${(a.config.timeoutMs / 1000).toFixed(0)}s</div>
         </div>
@@ -597,8 +1021,19 @@ export class PulseAgentDetail extends LitElement {
     `;
   }
 
+  private renderMarkdown(content: string): string {
+    if (!content) return "<p>(no content)</p>";
+    try {
+      return marked.parse(content, { async: false }) as string;
+    } catch {
+      return content;
+    }
+  }
+
   private renderSource() {
     const a = this.agent!;
+    const isMarkdown = this.sourceType === "file";
+
     return html`
       <div class="source-panel">
         <div class="source-header">
@@ -608,10 +1043,114 @@ export class PulseAgentDetail extends LitElement {
               : "System Prompt"}
           </span>
           <span class="source-type">
-            ${this.sourceType === "file" ? "Raw .md file" : "Stored prompt"}
+            ${this.sourceType === "file" ? "Markdown" : "Stored prompt"}
           </span>
         </div>
-        <div class="source-content">${this.sourceContent || "(no content)"}</div>
+        ${isMarkdown
+          ? html`<div class="source-content markdown-body">${unsafeHTML(this.renderMarkdown(this.sourceContent))}</div>`
+          : html`<div class="source-content">${this.sourceContent || "(no content)"}</div>`}
+      </div>
+    `;
+  }
+
+  private renderCronJobs() {
+    return html`
+      <div class="cron-toolbar">
+        <h3>Scheduled Cron Jobs</h3>
+        <button class="primary" @click=${() => (this.showCronCreateForm = !this.showCronCreateForm)}>
+          ${this.showCronCreateForm ? "Cancel" : "+ New Cron Job"}
+        </button>
+      </div>
+
+      ${this.showCronCreateForm ? this.renderCronCreateForm() : ""}
+
+      ${this.cronJobs.length === 0 && !this.showCronCreateForm
+        ? html`<div class="empty">No cron jobs configured. Click "+ New Cron Job" to create one.</div>`
+        : ""}
+
+      <div class="cron-list">
+        ${this.cronJobs.map((cj) => this.renderCronCard(cj))}
+      </div>
+    `;
+  }
+
+  private renderCronCreateForm() {
+    return html`
+      <div class="cron-create-form">
+        <h4>Create New Cron Job</h4>
+        <div class="cron-edit">
+          <div class="form-row">
+            <label>Name</label>
+            <input type="text" name="cron-name" placeholder="e.g., Code Review Sweep" style="flex:1;max-width:300px" />
+          </div>
+          <div class="form-row">
+            <label>Interval (min)</label>
+            <input type="number" name="cron-interval" value="30" min="1" style="width:80px" />
+          </div>
+          <div class="form-row" style="align-items:flex-start">
+            <label style="padding-top:8px">Task (md)</label>
+            <textarea name="cron-taskmd" class="task-md-editor" placeholder="Describe the task in markdown. This prompt will be sent to the agent on each run."></textarea>
+          </div>
+          <div class="form-actions">
+            <button class="primary" @click=${(e: Event) => this.createCronJob(e)}>Create</button>
+            <button @click=${() => (this.showCronCreateForm = false)}>Cancel</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  private renderCronCard(cj: CronJob) {
+    const isEditing = this.editingCronJobId === cj.id;
+
+    return html`
+      <div class="cron-card" data-cron-id="${cj.id}">
+        <div class="cron-header">
+          <div class="cron-header-left">
+            <span class="cron-name">${cj.name}</span>
+            <span class="cron-badge ${cj.enabled ? "cron-enabled" : "cron-disabled"}">
+              ${cj.enabled ? "enabled" : "disabled"}
+            </span>
+          </div>
+          <div class="cron-actions">
+            <button @click=${() => this.triggerCronJob(cj.id)} title="Trigger now">Run</button>
+            <button @click=${() => (this.editingCronJobId = isEditing ? null : cj.id)}>
+              ${isEditing ? "Close" : "Edit"}
+            </button>
+            <label class="toggle-switch" title="${cj.enabled ? "Disable" : "Enable"}">
+              <input type="checkbox" .checked=${cj.enabled} @change=${() => this.toggleCronJobEnabled(cj)} />
+              <span class="toggle-slider"></span>
+            </label>
+            <button class="danger" @click=${() => this.removeCronJob(cj.id)} title="Delete">Del</button>
+          </div>
+        </div>
+        <div class="cron-meta">
+          <span>Every ${cj.intervalMinutes}m</span>
+          ${cj.activeHours ? html`<span>Active ${cj.activeHours.start}:00-${cj.activeHours.end}:00</span>` : ""}
+          ${cj.createdAt ? html`<span>Created ${new Date(cj.createdAt).toLocaleDateString()}</span>` : ""}
+          ${cj.taskMd ? html`<span>${cj.taskMd.length} chars</span>` : html`<span style="color:var(--yellow)">No task defined</span>`}
+        </div>
+
+        ${isEditing ? html`
+          <div class="cron-edit">
+            <div class="form-row">
+              <label>Name</label>
+              <input type="text" name="edit-name" .value=${cj.name} />
+            </div>
+            <div class="form-row">
+              <label>Interval (min)</label>
+              <input type="number" name="edit-interval" .value=${String(cj.intervalMinutes)} min="1" style="width:80px" />
+            </div>
+            <div class="form-row" style="align-items:flex-start">
+              <label style="padding-top:8px">Task (md)</label>
+              <textarea name="edit-taskmd" class="task-md-editor">${cj.taskMd}</textarea>
+            </div>
+            <div class="form-actions">
+              <button class="primary" @click=${() => this.saveCronJobEdit(cj.id)}>Save</button>
+              <button @click=${() => (this.editingCronJobId = null)}>Cancel</button>
+            </div>
+          </div>
+        ` : ""}
       </div>
     `;
   }

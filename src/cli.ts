@@ -8,6 +8,8 @@ import { GatewayServer } from "./gateway/server.js";
 import { refreshAgentRegistry } from "./agents/discovery.js";
 import { syncClaudeAgents } from "./agents/claude-discovery.js";
 import { ProjectManager } from "./projects/manager.js";
+import { detectProject, scanDirectory, discoverClaudeProjects } from "./projects/discovery.js";
+import { RemoteSessionManager } from "./remote-sessions/manager.js";
 
 const program = new Command();
 
@@ -50,6 +52,11 @@ program
     projectMgr.initialize();
     console.log(chalk.green(`  ✓ Loaded ${projectMgr.getAllProjects().length} projects`));
 
+    // Initialize remote session manager
+    const sessionMgr = RemoteSessionManager.getInstance();
+    sessionMgr.initialize();
+    console.log(chalk.green(`  ✓ Remote session manager started (watchdog: 5s)`));
+
     // Refresh agent discovery registry
     refreshAgentRegistry();
     console.log(chalk.green("  ✓ Agent registry refreshed"));
@@ -69,6 +76,7 @@ program
     // Handle shutdown
     const shutdown = async () => {
       console.log(chalk.yellow("\n  Shutting down..."));
+      RemoteSessionManager.getInstance().stop();
       await gateway.stop();
       process.exit(0);
     };
@@ -257,6 +265,128 @@ project
     } else {
       console.log(chalk.red(`✗ Failed to link agent`));
     }
+  });
+
+project
+  .command("register")
+  .description("Register current directory as a project (auto-detects name, git remote, etc.)")
+  .option("-n, --name <name>", "Override project name")
+  .option("-d, --dir <dir>", "Directory to register (defaults to cwd)")
+  .action((opts) => {
+    ensureDirectories();
+    ProjectManager.getInstance().initialize();
+    AgentManager.getInstance().initialize();
+
+    const dir = opts.dir || process.cwd();
+    const detected = detectProject(dir);
+
+    // Allow name override
+    if (opts.name) detected.name = opts.name;
+
+    // Check for duplicate localPath
+    const existing = ProjectManager.getInstance().getAllProjects();
+    const dup = existing.find((p) => p.localPath === detected.localPath);
+    if (dup) {
+      console.log(chalk.yellow(`⚠ Project already registered: ${dup.name} (${dup.id})`));
+      console.log(chalk.dim(`  Path: ${dup.localPath}`));
+      return;
+    }
+
+    const p = ProjectManager.getInstance().createProject({
+      name: detected.name,
+      description: detected.description,
+      githubRepo: detected.githubRepo,
+      localPath: detected.localPath,
+    });
+
+    console.log(chalk.green(`✓ Project registered: ${p.name} (${p.id})`));
+    console.log(chalk.dim(`  Path: ${detected.localPath}`));
+    if (detected.githubRepo) console.log(chalk.dim(`  GitHub: ${detected.githubRepo}`));
+    if (detected.description) console.log(chalk.dim(`  Description: ${detected.description}`));
+  });
+
+project
+  .command("scan <dir>")
+  .description("Scan a directory for git repos and register them as projects")
+  .action((dir) => {
+    ensureDirectories();
+    ProjectManager.getInstance().initialize();
+    AgentManager.getInstance().initialize();
+
+    console.log(chalk.dim(`\n  Scanning ${dir}...\n`));
+    const discovered = scanDirectory(dir);
+
+    if (discovered.length === 0) {
+      console.log(chalk.dim("  No git repositories found."));
+      return;
+    }
+
+    const existing = ProjectManager.getInstance().getAllProjects();
+    const existingPaths = new Set(existing.map((p) => p.localPath));
+
+    let created = 0;
+    let skipped = 0;
+
+    for (const d of discovered) {
+      if (existingPaths.has(d.localPath)) {
+        console.log(chalk.dim(`  ⊘ ${d.name} (already registered)`));
+        skipped++;
+        continue;
+      }
+
+      const p = ProjectManager.getInstance().createProject({
+        name: d.name,
+        description: d.description,
+        githubRepo: d.githubRepo,
+        localPath: d.localPath,
+      });
+      console.log(chalk.green(`  ✓ ${p.name}`) + chalk.dim(` → ${d.localPath}`));
+      created++;
+    }
+
+    console.log(chalk.bold(`\n  Found: ${discovered.length} | Created: ${created} | Skipped: ${skipped}\n`));
+  });
+
+project
+  .command("scan-claude")
+  .description("Discover and register projects from ~/.claude/projects")
+  .action(() => {
+    ensureDirectories();
+    ProjectManager.getInstance().initialize();
+    AgentManager.getInstance().initialize();
+
+    console.log(chalk.dim("\n  Scanning ~/.claude/projects...\n"));
+    const discovered = discoverClaudeProjects();
+
+    if (discovered.length === 0) {
+      console.log(chalk.dim("  No projects found in ~/.claude/projects."));
+      return;
+    }
+
+    const existing = ProjectManager.getInstance().getAllProjects();
+    const existingPaths = new Set(existing.map((p) => p.localPath));
+
+    let created = 0;
+    let skipped = 0;
+
+    for (const d of discovered) {
+      if (existingPaths.has(d.localPath)) {
+        console.log(chalk.dim(`  ⊘ ${d.name} (already registered)`));
+        skipped++;
+        continue;
+      }
+
+      const p = ProjectManager.getInstance().createProject({
+        name: d.name,
+        description: d.description,
+        githubRepo: d.githubRepo,
+        localPath: d.localPath,
+      });
+      console.log(chalk.green(`  ✓ ${p.name}`) + chalk.dim(` → ${d.localPath}`));
+      created++;
+    }
+
+    console.log(chalk.bold(`\n  Found: ${discovered.length} | Created: ${created} | Skipped: ${skipped}\n`));
   });
 
 // ── Status Command ──

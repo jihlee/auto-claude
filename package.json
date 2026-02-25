@@ -10,7 +10,7 @@
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
     "build": "tsdown",
     "build:ui": "cd ui && bun run build",
-    "dev": "bun src/cli.ts",
+    "dev": "bun --watch src/cli.ts start",
     "dev:ui": "cd ui && bun run dev",
     "start": "bun dist/cli.js",
     "typecheck": "tsc --noEmit"

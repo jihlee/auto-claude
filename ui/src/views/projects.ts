@@ -162,6 +162,50 @@ export class PulseProjects extends LitElement {
     }
   }
 
+  private async scanClaudeProjects(): Promise<void> {
+    try {
+      const discovered = await gateway.request("projects.scanClaude") as Array<{
+        name: string;
+        localPath: string;
+        githubRepo?: string;
+        description?: string;
+      }>;
+
+      if (discovered.length === 0) {
+        alert("No projects found in ~/.claude/projects");
+        return;
+      }
+
+      // Filter out already-registered projects
+      const existingPaths = new Set(this.projects.map((p) => p.localPath));
+      const newProjects = discovered.filter((d) => !existingPaths.has(d.localPath));
+
+      if (newProjects.length === 0) {
+        alert(`Found ${discovered.length} projects, all already registered.`);
+        return;
+      }
+
+      // Register new projects
+      let created = 0;
+      for (const d of newProjects) {
+        try {
+          await gateway.request("projects.create", {
+            name: d.name,
+            description: d.description,
+            githubRepo: d.githubRepo,
+            localPath: d.localPath,
+          });
+          created++;
+        } catch { /* skip individual failures */ }
+      }
+
+      this.fetchData();
+      alert(`Discovered ${discovered.length} projects, registered ${created} new.`);
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
   private async createProject(e: Event): Promise<void> {
     e.preventDefault();
     const form = this.shadowRoot!.querySelector("form") as HTMLFormElement;
@@ -228,6 +272,7 @@ export class PulseProjects extends LitElement {
       <div class="toolbar">
         <h2>Projects</h2>
         <div style="display:flex;gap:8px">
+          <button @click=${this.scanClaudeProjects}>Scan Claude Projects</button>
           <button @click=${this.syncClaude}>Sync ~/.claude Agents</button>
           <button class="primary" @click=${() => (this.showCreateForm = !this.showCreateForm)}>
             ${this.showCreateForm ? "Cancel" : "+ New Project"}

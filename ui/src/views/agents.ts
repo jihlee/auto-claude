@@ -23,7 +23,6 @@ interface AgentInfo {
 @customElement("pulse-agents")
 export class PulseAgents extends LitElement {
   @state() private agents: AgentInfo[] = [];
-  @state() private showCreateForm = false;
   @state() private showRunPrompt: string | null = null;
   @state() private runOutput = "";
   @state() private running = false;
@@ -221,41 +220,6 @@ export class PulseAgents extends LitElement {
     }
   }
 
-  private async createAgent(e: Event): Promise<void> {
-    e.preventDefault();
-    const form = this.shadowRoot!.querySelector("form") as HTMLFormElement;
-    const data = new FormData(form);
-    const name = data.get("name") as string;
-    const model = data.get("model") as string;
-    const role = data.get("role") as string;
-    const interval = parseInt(data.get("interval") as string) || 30;
-
-    if (!name.trim()) return;
-
-    try {
-      await gateway.request("agents.create", {
-        name: name.trim(),
-        model,
-        role,
-        heartbeat: { enabled: true, intervalMinutes: interval },
-      });
-      this.showCreateForm = false;
-      this.fetchAgents();
-    } catch (err) {
-      console.error("Create failed:", err);
-    }
-  }
-
-  private async removeAgent(id: string): Promise<void> {
-    if (!confirm("Remove this agent?")) return;
-    try {
-      await gateway.request("agents.remove", { agentId: id });
-      this.fetchAgents();
-    } catch (err) {
-      console.error("Remove failed:", err);
-    }
-  }
-
   private async triggerHeartbeat(id: string): Promise<void> {
     try {
       await gateway.request("heartbeat.trigger", { agentId: id });
@@ -309,52 +273,10 @@ export class PulseAgents extends LitElement {
     return html`
       <div class="toolbar">
         <h2>Agents</h2>
-        <button class="primary" @click=${() => (this.showCreateForm = !this.showCreateForm)}>
-          ${this.showCreateForm ? "Cancel" : "+ New Agent"}
-        </button>
       </div>
 
-      ${this.showCreateForm
-        ? html`
-            <form class="form" @submit=${this.createAgent}>
-              <div class="form-row">
-                <label>Name</label>
-                <input name="name" placeholder="my-agent" required />
-              </div>
-              <div class="form-row">
-                <label>Model</label>
-                <select name="model">
-                  <option value="sonnet">Sonnet</option>
-                  <option value="opus">Opus</option>
-                  <option value="haiku">Haiku</option>
-                </select>
-              </div>
-              <div class="form-row">
-                <label>Role</label>
-                <select name="role">
-                  <option value="custom">Custom</option>
-                  <option value="coordinator">Coordinator</option>
-                  <option value="executor">Executor</option>
-                  <option value="researcher">Researcher</option>
-                  <option value="reviewer">Reviewer</option>
-                  <option value="writer">Writer</option>
-                  <option value="monitor">Monitor</option>
-                </select>
-              </div>
-              <div class="form-row">
-                <label>Heartbeat</label>
-                <input name="interval" type="number" value="30" min="1" style="width:60px;flex:none" />
-                <span style="font-size:11px;color:var(--text-dim)">minutes</span>
-              </div>
-              <div class="form-row" style="justify-content:flex-end">
-                <button type="submit" class="primary">Create Agent</button>
-              </div>
-            </form>
-          `
-        : ""}
-
       ${this.agents.length === 0
-        ? html`<div class="empty">No agents yet. Click "+ New Agent" to create one, or sync from ~/.claude/agents via the Projects page.</div>`
+        ? html`<div class="empty">No agents discovered. Sync from ~/.claude/agents via the Projects page.</div>`
         : html`
             <table>
               <thead>
@@ -372,13 +294,13 @@ export class PulseAgents extends LitElement {
               <tbody>
                 ${this.agents.map(
                   (a) => html`
-                    <tr>
+                    <tr @click=${() => this.navigateToAgent(a.id)} style="cursor:pointer">
                       <td>
                         <span class="status-dot dot-${a.status}"></span>
                         ${a.status}
                       </td>
                       <td>
-                        <strong style="cursor:pointer;color:var(--accent-light)" @click=${() => this.navigateToAgent(a.id)}>${a.name}</strong>
+                        <strong>${a.name}</strong>
                         <span style="color:var(--text-dim);font-size:10px">${a.id}</span>
                       </td>
                       <td>
@@ -392,14 +314,13 @@ export class PulseAgents extends LitElement {
                       <td>${a.runCount} / ${a.heartbeatCount} HB</td>
                       <td>
                         <div class="actions">
-                          <button @click=${() => (this.showRunPrompt = this.showRunPrompt === a.id ? null : a.id)}>
+                          <button @click=${(e: Event) => { e.stopPropagation(); this.showRunPrompt = this.showRunPrompt === a.id ? null : a.id; }}>
                             Run
                           </button>
-                          <button @click=${() => this.triggerHeartbeat(a.id)}>Heartbeat</button>
+                          <button @click=${(e: Event) => { e.stopPropagation(); this.triggerHeartbeat(a.id); }}>Heartbeat</button>
                           ${a.status === "running"
-                            ? html`<button class="danger" @click=${() => this.abortAgent(a.id)}>Abort</button>`
+                            ? html`<button class="danger" @click=${(e: Event) => { e.stopPropagation(); this.abortAgent(a.id); }}>Abort</button>`
                             : ""}
-                          <button class="danger" @click=${() => this.removeAgent(a.id)}>Remove</button>
                         </div>
                       </td>
                     </tr>
