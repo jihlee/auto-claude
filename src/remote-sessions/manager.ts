@@ -49,6 +49,7 @@ export class RemoteSessionManager extends EventEmitter {
     projectId: string;
     projectDir: string;
     name: string;
+    skipPermissions?: boolean;
   }): Promise<RemoteSession> {
     // Ensure parent tmux session exists
     if (!tmux.sessionExists(TMUX_SESSION)) {
@@ -60,7 +61,8 @@ export class RemoteSessionManager extends EventEmitter {
 
     // Send cd + claude --worktree as a single command
     const target = `${TMUX_SESSION}:${windowIndex}`;
-    tmux.sendKeys(target, `cd ${params.projectDir} && claude --worktree`);
+    const cliFlags = params.skipPermissions ? " --dangerously-skip-permissions" : "";
+    tmux.sendKeys(target, `cd ${params.projectDir} && claude${cliFlags} --worktree`);
 
     // Build session object
     const session: RemoteSession = {
@@ -71,6 +73,7 @@ export class RemoteSessionManager extends EventEmitter {
       windowIndex,
       status: "starting",
       createdAt: new Date().toISOString(),
+      skipPermissions: params.skipPermissions ?? false,
     };
 
     // Persist

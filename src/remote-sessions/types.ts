@@ -10,6 +10,7 @@ export interface RemoteSession {
   terminationReason?: "user" | "watchdog" | "error";
   error?: string;
   remoteUrl?: string;
+  skipPermissions?: boolean;
 }
 
 export interface RemoteSessionEvent {
