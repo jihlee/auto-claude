@@ -156,15 +156,15 @@ export class PulseHeartbeatGrid extends LitElement {
     }
 
     .cell.selected {
-      border-color: white;
+      border-color: var(--accent);
       transform: scale(1.3);
-      box-shadow: 0 0 6px rgba(255,255,255,0.3);
+      box-shadow: 0 0 6px var(--accent);
     }
 
-    .cell-success { background: #00d2a0; }
-    .cell-failed { background: #ff5252; }
-    .cell-warning { background: #ffc048; }
-    .cell-running { background: #6c5ce7; animation: pulse-cell 1.5s ease-in-out infinite; }
+    .cell-success { background: var(--cell-success, var(--green)); }
+    .cell-failed { background: var(--cell-failed, var(--red)); }
+    .cell-warning { background: var(--cell-warning, var(--yellow)); }
+    .cell-running { background: var(--cell-running, var(--accent)); animation: pulse-cell 1.5s ease-in-out infinite; }
     .cell-empty { background: var(--border); opacity: 0.3; }
 
     @keyframes pulse-cell {
@@ -208,7 +208,7 @@ export class PulseHeartbeatGrid extends LitElement {
       white-space: nowrap;
       z-index: 10;
       pointer-events: none;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+      box-shadow: var(--shadow);
     }
 
     .tooltip .tt-status { font-weight: 600; }
@@ -501,9 +501,9 @@ export class PulseHeartbeatGrid extends LitElement {
                   ${runs.map((run) => {
                     const left = ((run.startedAt - minTime) / totalSpan) * 100;
                     const width = Math.max(((run.completedAt - run.startedAt) / totalSpan) * 100, 0.5);
-                    const color = run.status === "success" ? "#00d2a0" :
-                                  run.status === "failed" ? "#ff5252" :
-                                  run.status === "warning" ? "#ffc048" : "#6c5ce7";
+                    const color = run.status === "success" ? "var(--green)" :
+                                  run.status === "failed" ? "var(--red)" :
+                                  run.status === "warning" ? "var(--yellow)" : "var(--accent)";
                     return html`
                       <div style="position:absolute;left:${left}%;width:${width}%;height:100%;background:${color};border-radius:2px;cursor:pointer"
                            title="${run.type}: ${this.formatDuration(run.durationMs)}"
