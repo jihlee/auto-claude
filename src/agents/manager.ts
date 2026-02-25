@@ -295,6 +295,83 @@ export class AgentManager extends EventEmitter {
     }
   }
 
+  async runCronJob(agentId: string, cronJobId: string): Promise<AgentRunLog | null> {
+    const state = this.agents.get(agentId);
+    if (!state) return null;
+    if (state.status === "running" || state.status === "heartbeat") {
+      return null; // Skip if busy
+    }
+
+    const cronJob = (state.config.cronJobs ?? []).find((cj) => cj.id === cronJobId);
+    if (!cronJob) return null;
+    if (!cronJob.enabled) return null;
+
+    // Check active hours if set
+    if (cronJob.activeHours) {
+      const hour = new Date().getHours();
+      const { start, end } = cronJob.activeHours;
+      if (start <= end) {
+        if (hour < start || hour >= end) return null;
+      } else {
+        if (hour < start && hour >= end) return null;
+      }
+    }
+
+    // Use the cron job's taskMd as the prompt
+    const prompt = cronJob.taskMd || `Cron job "${cronJob.name}" triggered. No task description provided.`;
+
+    state.status = "heartbeat";
+    state.lastHeartbeat = Date.now();
+    const runId = nanoid(8);
+    state.currentRunId = runId;
+    this.emitEvent({ type: "agent:heartbeat", agentId, timestamp: Date.now(), data: { phase: "start", cronJobId, cronJobName: cronJob.name } });
+
+    try {
+      const result = await runClaudeCodeCli({
+        agent: state.config,
+        prompt,
+      });
+
+      state.status = "idle";
+      state.heartbeatCount++;
+      state.currentRunId = null;
+      state.lastHeartbeatResult = result.isHeartbeatOk ? "HEARTBEAT_OK" : result.response;
+
+      const log: AgentRunLog = {
+        id: runId,
+        agentId,
+        type: "heartbeat",
+        prompt,
+        response: result.response,
+        isHeartbeatOk: result.isHeartbeatOk,
+        startedAt: result.record.startedAt,
+        completedAt: result.record.exitedAt ?? Date.now(),
+        exitCode: result.record.exitCode,
+        error: result.record.error,
+      };
+
+      this.addLog(log);
+      this.emitEvent({
+        type: "agent:heartbeat",
+        agentId,
+        timestamp: Date.now(),
+        data: { phase: "complete", cronJobId, result: log },
+      });
+      return log;
+    } catch (err) {
+      state.status = "error";
+      state.lastError = err instanceof Error ? err.message : String(err);
+      state.currentRunId = null;
+      this.emitEvent({
+        type: "agent:run:error",
+        agentId,
+        timestamp: Date.now(),
+        data: { error: state.lastError },
+      });
+      return null;
+    }
+  }
+
   getLogs(agentId?: string, limit = 50): AgentRunLog[] {
     let logs = this.logs;
     if (agentId) {

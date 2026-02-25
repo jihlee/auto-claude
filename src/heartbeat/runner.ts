@@ -1,8 +1,10 @@
 import { EventEmitter } from "node:events";
 import { AgentManager } from "../agents/manager.js";
 import type { HeartbeatSchedule, HeartbeatEvent } from "./types.js";
+import type { CronJob } from "../config/schema.js";
 
 export class HeartbeatRunner extends EventEmitter {
+  // Key: `${agentId}:${cronJobId}` for cron jobs, or `${agentId}:__heartbeat__` for legacy
   private schedules = new Map<string, HeartbeatSchedule>();
   private running = false;
   private static instance: HeartbeatRunner | null = null;
@@ -22,32 +24,25 @@ export class HeartbeatRunner extends EventEmitter {
     const agents = mgr.getAllAgents();
 
     for (const agent of agents) {
-      if (agent.config.heartbeat.enabled) {
-        this.scheduleAgent(agent.config.id, agent.config.heartbeat.intervalMinutes);
-      }
+      this.scheduleAgentCronJobs(agent.config.id);
     }
 
     // Listen for agent changes
     mgr.on("agent-event", (event) => {
       if (event.type === "agent:created" || event.type === "agent:updated") {
-        const state = mgr.getAgent(event.agentId);
-        if (state?.config.heartbeat.enabled) {
-          this.scheduleAgent(state.config.id, state.config.heartbeat.intervalMinutes);
-        } else {
-          this.unscheduleAgent(event.agentId);
-        }
+        this.scheduleAgentCronJobs(event.agentId);
       }
       if (event.type === "agent:removed") {
-        this.unscheduleAgent(event.agentId);
+        this.unscheduleAgentCronJobs(event.agentId);
       }
     });
 
-    console.log(`[heartbeat] Runner started with ${this.schedules.size} agents`);
+    console.log(`[heartbeat] Runner started with ${this.schedules.size} schedules`);
   }
 
   stop(): void {
     this.running = false;
-    for (const [id, schedule] of this.schedules) {
+    for (const [, schedule] of this.schedules) {
       if (schedule.timer) {
         clearTimeout(schedule.timer);
         schedule.timer = null;
@@ -57,34 +52,101 @@ export class HeartbeatRunner extends EventEmitter {
     console.log("[heartbeat] Runner stopped");
   }
 
-  scheduleAgent(agentId: string, intervalMinutes: number): void {
-    // Clear existing
-    this.unscheduleAgent(agentId);
+  /**
+   * Schedule all enabled cron jobs for an agent.
+   * Also handles legacy heartbeat config as a fallback.
+   */
+  scheduleAgentCronJobs(agentId: string): void {
+    // First, clear all existing schedules for this agent
+    this.unscheduleAgentCronJobs(agentId);
 
-    const intervalMs = intervalMinutes * 60 * 1000;
+    const mgr = AgentManager.getInstance();
+    const state = mgr.getAgent(agentId);
+    if (!state) return;
+
+    const cronJobs = state.config.cronJobs ?? [];
+
+    if (cronJobs.length > 0) {
+      // Schedule each enabled cron job
+      for (const cronJob of cronJobs) {
+        if (cronJob.enabled) {
+          this.scheduleCronJob(agentId, cronJob);
+        }
+      }
+    } else if (state.config.heartbeat.enabled) {
+      // Legacy fallback: treat the old heartbeat as a single schedule
+      this.scheduleLegacyHeartbeat(agentId, state.config.heartbeat.intervalMinutes);
+    }
+  }
+
+  /**
+   * Remove all schedules for a given agent.
+   */
+  unscheduleAgentCronJobs(agentId: string): void {
+    const keysToRemove: string[] = [];
+    for (const [key, schedule] of this.schedules) {
+      if (schedule.agentId === agentId) {
+        if (schedule.timer) {
+          clearTimeout(schedule.timer);
+        }
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      this.schedules.delete(key);
+    }
+  }
+
+  /** @deprecated Use scheduleAgentCronJobs instead */
+  scheduleAgent(agentId: string, intervalMinutes: number): void {
+    this.scheduleLegacyHeartbeat(agentId, intervalMinutes);
+  }
+
+  /** @deprecated Use unscheduleAgentCronJobs instead */
+  unscheduleAgent(agentId: string): void {
+    this.unscheduleAgentCronJobs(agentId);
+  }
+
+  private scheduleCronJob(agentId: string, cronJob: CronJob): void {
+    const scheduleKey = `${agentId}:${cronJob.id}`;
+    const intervalMs = cronJob.intervalMinutes * 60 * 1000;
+
     const schedule: HeartbeatSchedule = {
       agentId,
+      cronJobId: cronJob.id,
+      cronJobName: cronJob.name,
       intervalMs,
       nextRunAt: Date.now() + intervalMs,
       enabled: true,
       timer: null,
     };
 
-    schedule.timer = setTimeout(() => this.tick(agentId), intervalMs);
-    this.schedules.set(agentId, schedule);
-    console.log(`[heartbeat] Scheduled agent ${agentId} every ${intervalMinutes}m`);
+    schedule.timer = setTimeout(() => this.tick(agentId, cronJob.id), intervalMs);
+    this.schedules.set(scheduleKey, schedule);
+    console.log(`[heartbeat] Scheduled cron job "${cronJob.name}" (${cronJob.id}) for agent ${agentId} every ${cronJob.intervalMinutes}m`);
   }
 
-  unscheduleAgent(agentId: string): void {
-    const schedule = this.schedules.get(agentId);
-    if (schedule?.timer) {
-      clearTimeout(schedule.timer);
-    }
-    this.schedules.delete(agentId);
+  private scheduleLegacyHeartbeat(agentId: string, intervalMinutes: number): void {
+    const scheduleKey = `${agentId}:__heartbeat__`;
+    const intervalMs = intervalMinutes * 60 * 1000;
+
+    const schedule: HeartbeatSchedule = {
+      agentId,
+      cronJobId: "__heartbeat__",
+      cronJobName: "Legacy Heartbeat",
+      intervalMs,
+      nextRunAt: Date.now() + intervalMs,
+      enabled: true,
+      timer: null,
+    };
+
+    schedule.timer = setTimeout(() => this.tick(agentId, "__heartbeat__"), intervalMs);
+    this.schedules.set(scheduleKey, schedule);
+    console.log(`[heartbeat] Scheduled legacy heartbeat for agent ${agentId} every ${intervalMinutes}m`);
   }
 
-  async triggerNow(agentId: string): Promise<void> {
-    await this.tick(agentId);
+  async triggerNow(agentId: string, cronJobId?: string): Promise<void> {
+    await this.tick(agentId, cronJobId ?? "__heartbeat__");
   }
 
   getSchedules(): HeartbeatSchedule[] {
@@ -94,15 +156,24 @@ export class HeartbeatRunner extends EventEmitter {
     }));
   }
 
-  private async tick(agentId: string): Promise<void> {
-    const schedule = this.schedules.get(agentId);
+  private async tick(agentId: string, cronJobId: string): Promise<void> {
+    const scheduleKey = `${agentId}:${cronJobId}`;
+    const schedule = this.schedules.get(scheduleKey);
     if (!schedule || !this.running) return;
 
     this.emitEvent({ type: "heartbeat:tick", agentId, timestamp: Date.now() });
 
     try {
       const mgr = AgentManager.getInstance();
-      const result = await mgr.runHeartbeat(agentId);
+      let result;
+
+      if (cronJobId === "__heartbeat__") {
+        // Legacy heartbeat path
+        result = await mgr.runHeartbeat(agentId);
+      } else {
+        // Cron job path
+        result = await mgr.runCronJob(agentId, cronJobId);
+      }
 
       if (result) {
         this.emitEvent({
@@ -110,6 +181,7 @@ export class HeartbeatRunner extends EventEmitter {
           agentId,
           timestamp: Date.now(),
           data: {
+            cronJobId,
             isHeartbeatOk: result.isHeartbeatOk,
             response: result.response,
           },
@@ -119,7 +191,7 @@ export class HeartbeatRunner extends EventEmitter {
           type: "heartbeat:skip",
           agentId,
           timestamp: Date.now(),
-          reason: "Agent busy or heartbeat disabled",
+          reason: "Agent busy or cron job disabled",
         });
       }
     } catch (err) {
@@ -134,7 +206,7 @@ export class HeartbeatRunner extends EventEmitter {
     // Reschedule
     if (this.running && schedule.enabled) {
       schedule.nextRunAt = Date.now() + schedule.intervalMs;
-      schedule.timer = setTimeout(() => this.tick(agentId), schedule.intervalMs);
+      schedule.timer = setTimeout(() => this.tick(agentId, cronJobId), schedule.intervalMs);
     }
   }
 

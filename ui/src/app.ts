@@ -5,12 +5,12 @@ import "./views/dashboard.js";
 import "./views/agents.js";
 import "./views/projects.js";
 import "./views/heartbeat-grid.js";
-import "./views/pipelines.js";
 import "./views/logs.js";
 import "./views/config.js";
 import "./views/agent-detail.js";
+import "./views/sessions.js";
 
-type View = "dashboard" | "agents" | "agent-detail" | "projects" | "heartbeat" | "pipelines" | "logs" | "config";
+type View = "dashboard" | "agents" | "agent-detail" | "projects" | "sessions" | "heartbeat" | "logs" | "config";
 
 @customElement("pulse-app")
 export class PulseApp extends LitElement {
@@ -162,10 +162,10 @@ export class PulseApp extends LitElement {
         return html`<pulse-agent-detail .agentId=${this.viewParam}></pulse-agent-detail>`;
       case "projects":
         return html`<pulse-projects></pulse-projects>`;
+      case "sessions":
+        return html`<pulse-sessions></pulse-sessions>`;
       case "heartbeat":
         return html`<pulse-heartbeat-grid></pulse-heartbeat-grid>`;
-      case "pipelines":
-        return html`<pulse-pipelines></pulse-pipelines>`;
       case "logs":
         return html`<pulse-logs></pulse-logs>`;
       case "config":
@@ -193,11 +193,11 @@ export class PulseApp extends LitElement {
           <button class="nav-item ${this.currentView === "projects" ? "active" : ""}" @click=${() => this.navigate("projects")}>
             <span class="icon">&#9744;</span> Projects
           </button>
+          <button class="nav-item ${this.currentView === "sessions" ? "active" : ""}" @click=${() => this.navigate("sessions")}>
+            <span class="icon">&#9654;</span> Claude Remote
+          </button>
           <button class="nav-item ${this.currentView === "agents" ? "active" : ""}" @click=${() => this.navigate("agents")}>
             <span class="icon">&#9673;</span> Agents
-          </button>
-          <button class="nav-item ${this.currentView === "pipelines" ? "active" : ""}" @click=${() => this.navigate("pipelines")}>
-            <span class="icon">&#9655;</span> Pipelines
           </button>
 
           <div class="nav-section">System</div>

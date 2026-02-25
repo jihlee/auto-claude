@@ -18,6 +18,24 @@ export const HeartbeatConfigSchema = z.object({
 
 export type HeartbeatConfig = z.infer<typeof HeartbeatConfigSchema>;
 
+export const CronJobSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  enabled: z.boolean().default(true),
+  intervalMinutes: z.number().min(1).default(30),
+  activeHours: z
+    .object({
+      start: z.number().min(0).max(23).default(8),
+      end: z.number().min(0).max(23).default(22),
+    })
+    .optional(),
+  // The task description in markdown format - this is what gets sent to the agent
+  taskMd: z.string().default(""),
+  createdAt: z.string().datetime().optional(),
+});
+
+export type CronJob = z.infer<typeof CronJobSchema>;
+
 export const AgentRoleSchema = z.enum([
   "coordinator",
   "executor",
@@ -37,6 +55,7 @@ export const AgentConfigSchema = z.object({
   capabilities: z.array(z.string()).default([]),
   workspace: z.string().optional(),
   heartbeat: HeartbeatConfigSchema.default({}),
+  cronJobs: z.array(CronJobSchema).default([]),
   systemPrompt: z.string().optional(),
   maxConcurrent: z.number().min(1).default(1),
   timeoutMs: z.number().min(5000).default(300_000),

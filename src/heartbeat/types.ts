@@ -1,5 +1,7 @@
 export interface HeartbeatSchedule {
   agentId: string;
+  cronJobId: string;
+  cronJobName: string;
   intervalMs: number;
   nextRunAt: number;
   enabled: boolean;

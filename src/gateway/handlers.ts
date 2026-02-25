@@ -1,3 +1,4 @@
+import { nanoid } from "nanoid";
 import { AgentManager } from "../agents/manager.js";
 import { HeartbeatRunner } from "../heartbeat/runner.js";
 import { ProcessSupervisor } from "../process/supervisor.js";
@@ -9,8 +10,9 @@ import { makeResponse, makeError, ErrorCodes, type GatewayRequest } from "./prot
 import { MessageStore } from "../messaging/store.js";
 import { SharedMemory } from "../memory/shared-store.js";
 import { ProjectManager } from "../projects/manager.js";
-import { PipelineManager } from "../orchestration/pipeline.js";
+import { RemoteSessionManager } from "../remote-sessions/manager.js";
 import { syncClaudeAgents, discoverClaudeAgents } from "../agents/claude-discovery.js";
+import { scanDirectory, discoverClaudeProjects } from "../projects/discovery.js";
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
@@ -83,7 +85,6 @@ register("status", () => {
       startedAt: r.startedAt,
     })),
     projects: ProjectManager.getInstance().getAllProjects(),
-    pipelines: PipelineManager.getInstance().getAllPipelines().length,
     messages: MessageStore.getInstance().getAll(0).length,
     sharedMemory: SharedMemory.getInstance().list().length,
   };
@@ -224,6 +225,91 @@ register("heartbeat.history", (req) => {
     promptPreview: l.prompt.slice(0, 100),
     responsePreview: l.response.slice(0, 200),
   }));
+});
+
+// ── Cron Jobs ──
+
+register("agents.cronJobs.list", (req) => {
+  const { agentId } = req.params as { agentId: string };
+  const agent = AgentManager.getInstance().getAgent(agentId);
+  if (!agent) throw { code: ErrorCodes.NOT_FOUND, message: "Agent not found" };
+  return agent.config.cronJobs ?? [];
+});
+
+register("agents.cronJobs.create", (req) => {
+  const { agentId, name, intervalMinutes, taskMd } = req.params as {
+    agentId: string; name: string; intervalMinutes?: number; taskMd?: string;
+  };
+  if (!name?.trim()) throw { code: ErrorCodes.BAD_REQUEST, message: "name is required" };
+
+  const agent = AgentManager.getInstance().getAgent(agentId);
+  if (!agent) throw { code: ErrorCodes.NOT_FOUND, message: "Agent not found" };
+
+  const cronJob = {
+    id: nanoid(8),
+    name: name.trim(),
+    enabled: true,
+    intervalMinutes: intervalMinutes ?? 30,
+    taskMd: taskMd ?? "",
+    createdAt: new Date().toISOString(),
+  };
+
+  const cronJobs = [...(agent.config.cronJobs ?? []), cronJob];
+  AgentManager.getInstance().updateAgentConfig(agentId, { cronJobs });
+
+  // Re-schedule
+  HeartbeatRunner.getInstance().scheduleAgentCronJobs(agentId);
+
+  return cronJob;
+});
+
+register("agents.cronJobs.update", (req) => {
+  const { agentId, cronJobId, ...updates } = req.params as {
+    agentId: string; cronJobId: string; name?: string; enabled?: boolean;
+    intervalMinutes?: number; taskMd?: string; activeHours?: { start: number; end: number };
+  };
+
+  const agent = AgentManager.getInstance().getAgent(agentId);
+  if (!agent) throw { code: ErrorCodes.NOT_FOUND, message: "Agent not found" };
+
+  const cronJobs = (agent.config.cronJobs ?? []).map((cj) => {
+    if (cj.id !== cronJobId) return cj;
+    return { ...cj, ...updates };
+  });
+
+  const found = cronJobs.some((cj) => cj.id === cronJobId);
+  if (!found) throw { code: ErrorCodes.NOT_FOUND, message: "Cron job not found" };
+
+  AgentManager.getInstance().updateAgentConfig(agentId, { cronJobs });
+  HeartbeatRunner.getInstance().scheduleAgentCronJobs(agentId);
+
+  return { updated: true };
+});
+
+register("agents.cronJobs.remove", (req) => {
+  const { agentId, cronJobId } = req.params as { agentId: string; cronJobId: string };
+
+  const agent = AgentManager.getInstance().getAgent(agentId);
+  if (!agent) throw { code: ErrorCodes.NOT_FOUND, message: "Agent not found" };
+
+  const cronJobs = (agent.config.cronJobs ?? []).filter((cj) => cj.id !== cronJobId);
+  AgentManager.getInstance().updateAgentConfig(agentId, { cronJobs });
+  HeartbeatRunner.getInstance().scheduleAgentCronJobs(agentId);
+
+  return { removed: true };
+});
+
+register("agents.cronJobs.trigger", async (req) => {
+  const { agentId, cronJobId } = req.params as { agentId: string; cronJobId: string };
+
+  const agent = AgentManager.getInstance().getAgent(agentId);
+  if (!agent) throw { code: ErrorCodes.NOT_FOUND, message: "Agent not found" };
+
+  const cronJob = (agent.config.cronJobs ?? []).find((cj) => cj.id === cronJobId);
+  if (!cronJob) throw { code: ErrorCodes.NOT_FOUND, message: "Cron job not found" };
+
+  const log = await AgentManager.getInstance().runCronJob(agentId, cronJobId);
+  return log;
 });
 
 // ── Logs ──
@@ -367,6 +453,18 @@ register("projects.agents", (req) => {
   }));
 });
 
+// ── Project Discovery ──
+
+register("projects.scan", (req) => {
+  const { dir } = req.params as { dir: string };
+  if (!dir?.trim()) throw { code: ErrorCodes.BAD_REQUEST, message: "dir is required" };
+  return scanDirectory(dir);
+});
+
+register("projects.scanClaude", () => {
+  return discoverClaudeProjects();
+});
+
 // ── Claude Agent Discovery ──
 
 register("claude.discover", () => {
@@ -386,47 +484,6 @@ register("claude.sync", () => {
     updated: result.updated,
     total: result.discovered.length,
   };
-});
-
-// ── Pipelines ──
-
-register("pipelines.create", (req) => {
-  const { name, steps, description } = req.params as {
-    name: string;
-    steps: { agentId: string; promptTemplate: string; name?: string }[];
-    description?: string;
-  };
-  if (!name || !steps?.length) throw { code: ErrorCodes.BAD_REQUEST, message: "name and steps required" };
-  return PipelineManager.getInstance().createPipeline(name, steps, description);
-});
-
-register("pipelines.list", () => {
-  return PipelineManager.getInstance().getAllPipelines();
-});
-
-register("pipelines.get", (req) => {
-  const { pipelineId } = req.params as { pipelineId: string };
-  const pipeline = PipelineManager.getInstance().getPipeline(pipelineId);
-  if (!pipeline) throw { code: ErrorCodes.NOT_FOUND, message: "Pipeline not found" };
-  return pipeline;
-});
-
-register("pipelines.remove", (req) => {
-  const { pipelineId } = req.params as { pipelineId: string };
-  const ok = PipelineManager.getInstance().removePipeline(pipelineId);
-  if (!ok) throw { code: ErrorCodes.NOT_FOUND, message: "Pipeline not found" };
-  return { removed: true };
-});
-
-register("pipelines.run", async (req) => {
-  const { pipelineId, input } = req.params as { pipelineId: string; input: string };
-  if (!input?.trim()) throw { code: ErrorCodes.BAD_REQUEST, message: "input required" };
-  return PipelineManager.getInstance().executePipeline(pipelineId, input);
-});
-
-register("pipelines.runs", (req) => {
-  const { pipelineId, limit } = (req.params ?? {}) as { pipelineId?: string; limit?: number };
-  return PipelineManager.getInstance().getRuns(pipelineId, limit);
 });
 
 // ── Shared Memory ──
@@ -460,6 +517,45 @@ register("memory.search", (req) => {
 register("discovery.refresh", () => {
   refreshAgentRegistry();
   return { refreshed: true };
+});
+
+// ── Remote Sessions ──
+
+register("remote-sessions.list", () => {
+  return RemoteSessionManager.getInstance().getAllSessions();
+});
+
+register("remote-sessions.create", async (req) => {
+  const { projectId } = req.params as { projectId: string };
+  if (!projectId?.trim()) throw { code: ErrorCodes.BAD_REQUEST, message: "projectId is required" };
+
+  // Resolve project info
+  const project = ProjectManager.getInstance().getProject(projectId);
+  if (!project) throw { code: ErrorCodes.NOT_FOUND, message: "Project not found" };
+  if (!project.localPath) throw { code: ErrorCodes.BAD_REQUEST, message: "Project has no localPath configured" };
+
+  const session = await RemoteSessionManager.getInstance().createSession({
+    projectId: project.id,
+    projectDir: project.localPath,
+    name: project.name,
+  });
+  return session;
+});
+
+register("remote-sessions.close", (req) => {
+  const { sessionId } = req.params as { sessionId: string };
+  if (!sessionId?.trim()) throw { code: ErrorCodes.BAD_REQUEST, message: "sessionId is required" };
+  const ok = RemoteSessionManager.getInstance().closeSession(sessionId);
+  if (!ok) throw { code: ErrorCodes.NOT_FOUND, message: "Session not found" };
+  return { closed: true };
+});
+
+register("remote-sessions.dismiss", (req) => {
+  const { sessionId } = req.params as { sessionId: string };
+  if (!sessionId?.trim()) throw { code: ErrorCodes.BAD_REQUEST, message: "sessionId is required" };
+  const ok = RemoteSessionManager.getInstance().dismissSession(sessionId);
+  if (!ok) throw { code: ErrorCodes.NOT_FOUND, message: "Session not found or not terminated" };
+  return { dismissed: true };
 });
 
 // ── Methods List ──

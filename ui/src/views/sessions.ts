@@ -1,0 +1,365 @@
+import { LitElement, html, css } from "lit";
+import { customElement, state } from "lit/decorators.js";
+import { gateway } from "../gateway-client.js";
+
+interface RemoteSessionInfo {
+  id: string;
+  name: string;
+  projectId: string;
+  projectDir: string;
+  windowIndex: number;
+  status: "starting" | "active" | "terminated" | "error";
+  createdAt: string;
+  terminatedAt?: string;
+  terminationReason?: "user" | "watchdog" | "error";
+  error?: string;
+  remoteUrl?: string;
+}
+
+interface ProjectInfo {
+  id: string;
+  name: string;
+  localPath?: string;
+}
+
+@customElement("pulse-sessions")
+export class PulseSessions extends LitElement {
+  @state() private sessions: RemoteSessionInfo[] = [];
+  @state() private projects: ProjectInfo[] = [];
+  @state() private showCreateForm = false;
+  @state() private creating = false;
+
+  private uptimeTimer: ReturnType<typeof setInterval> | null = null;
+  private unsubscribers: (() => void)[] = [];
+
+  static styles = css`
+    :host { display: block; }
+    h2 { font-size: 18px; font-weight: 700; margin-bottom: 20px; }
+    h3 { font-size: 14px; font-weight: 600; margin: 16px 0 8px; color: var(--accent-light); }
+
+    .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+
+    button {
+      font-family: inherit; font-size: 11px; padding: 6px 14px;
+      border-radius: var(--radius); border: 1px solid var(--border);
+      background: var(--bg-card); color: var(--text); cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); }
+    button.primary { background: var(--accent); border-color: var(--accent); color: white; }
+    button.primary:hover { background: var(--accent-light); }
+    button.primary:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.danger { border-color: var(--red); color: var(--red); }
+    button.danger:hover { background: rgba(255,82,82,0.1); }
+    button.small { font-size: 10px; padding: 3px 8px; }
+
+    .form {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 16px; margin-bottom: 16px;
+    }
+    .form-row { display: flex; gap: 12px; margin-bottom: 10px; align-items: center; }
+    .form-row label { font-size: 11px; color: var(--text-dim); min-width: 90px; }
+    input, select, textarea {
+      font-family: inherit; font-size: 12px; padding: 6px 10px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 4px;
+      color: var(--text); flex: 1;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+
+    .section { margin-bottom: 24px; }
+
+    .session-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px;
+    }
+
+    .session-card {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 16px;
+      transition: border-color 0.15s;
+    }
+    .session-card:hover { border-color: var(--accent); }
+
+    .session-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .session-name { font-size: 14px; font-weight: 600; }
+
+    .session-dir {
+      font-size: 11px; color: var(--text-dim); font-family: monospace;
+      margin-bottom: 8px; word-break: break-all;
+    }
+
+    .session-meta { display: flex; align-items: center; gap: 12px; font-size: 11px; color: var(--text-dim); }
+
+    .status-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+    .dot-active { background: var(--green); }
+    .dot-starting { background: var(--yellow); animation: pulse 1.5s ease-in-out infinite; }
+    .dot-terminated { background: var(--text-dim); }
+    .dot-error { background: var(--red); }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 0.4; transform: scale(0.8); }
+      50% { opacity: 1; transform: scale(1.2); }
+    }
+
+    .status-label { display: flex; align-items: center; gap: 4px; font-size: 11px; }
+
+    .reason-badge {
+      font-size: 10px; padding: 2px 6px; border-radius: 4px;
+    }
+    .reason-user { background: rgba(136,136,153,0.15); color: var(--text-dim); }
+    .reason-watchdog { background: rgba(255,192,72,0.15); color: var(--yellow); }
+    .reason-error { background: rgba(255,82,82,0.15); color: var(--red); }
+
+    .error-msg {
+      font-size: 10px; color: var(--red); margin-top: 6px;
+      word-break: break-all;
+    }
+
+    .terminated-header {
+      display: flex; justify-content: space-between; align-items: center; cursor: pointer;
+      user-select: none;
+    }
+    .terminated-header h3 { margin: 0; }
+
+    .collapse-icon { font-size: 10px; color: var(--text-dim); transition: transform 0.15s; }
+    .collapse-icon.expanded { transform: rotate(90deg); }
+
+    .terminated-list { margin-top: 12px; }
+
+    .terminated-card {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 12px; margin-bottom: 8px;
+    }
+
+    .terminated-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+
+    .terminated-info { display: flex; align-items: center; gap: 8px; font-size: 11px; flex: 1; min-width: 0; }
+    .terminated-name { font-weight: 600; font-size: 12px; }
+    .terminated-time { font-size: 10px; color: var(--text-dim); }
+
+    .remote-url {
+      display: flex; align-items: center; gap: 6px;
+      margin-bottom: 8px; font-size: 11px;
+    }
+    .remote-url a {
+      color: var(--accent); text-decoration: none;
+      word-break: break-all;
+    }
+    .remote-url a:hover { text-decoration: underline; }
+    .copy-btn {
+      font-size: 10px; padding: 2px 6px; border: 1px solid var(--border);
+      border-radius: 4px; background: var(--bg); color: var(--text-dim);
+      cursor: pointer; flex-shrink: 0;
+    }
+    .copy-btn:hover { border-color: var(--accent); color: var(--text); }
+
+    .empty { text-align: center; padding: 40px; color: var(--text-dim); font-size: 12px; }
+    .no-path-msg { font-size: 11px; color: var(--text-dim); padding: 8px 0; }
+  `;
+
+  @state() private terminatedExpanded = false;
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this.fetchData();
+
+    const unsub = gateway.on("remote-session", () => this.fetchData());
+    this.unsubscribers.push(unsub);
+
+    this.uptimeTimer = setInterval(() => this.requestUpdate(), 30000);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    if (this.uptimeTimer) clearInterval(this.uptimeTimer);
+    for (const unsub of this.unsubscribers) unsub();
+  }
+
+  private async fetchData(): Promise<void> {
+    if (!gateway.connected) return;
+    try {
+      const [sessions, allProjects] = await Promise.all([
+        gateway.request("remote-sessions.list"),
+        gateway.request("projects.list"),
+      ]);
+      this.sessions = sessions;
+      this.projects = (allProjects as ProjectInfo[]).filter((p) => p.localPath);
+    } catch { /* retry on next event */ }
+  }
+
+  private async createSession(e: Event): Promise<void> {
+    e.preventDefault();
+    const select = this.shadowRoot!.querySelector(".project-select") as HTMLSelectElement;
+    if (!select?.value) return;
+    this.creating = true;
+    try {
+      await gateway.request("remote-sessions.create", { projectId: select.value });
+      this.showCreateForm = false;
+      this.fetchData();
+    } catch (err) {
+      console.error(err);
+    } finally {
+      this.creating = false;
+    }
+  }
+
+  private async closeSession(sessionId: string): Promise<void> {
+    try {
+      await gateway.request("remote-sessions.close", { sessionId });
+      this.fetchData();
+    } catch (err) { console.error(err); }
+  }
+
+  private async dismissSession(sessionId: string): Promise<void> {
+    try {
+      await gateway.request("remote-sessions.dismiss", { sessionId });
+      this.fetchData();
+    } catch (err) { console.error(err); }
+  }
+
+  private async copyUrl(url: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch { /* clipboard may not be available */ }
+  }
+
+  private async dismissAll(): Promise<void> {
+    const terminated = this.sessions.filter((s) => s.status === "terminated" || s.status === "error");
+    try {
+      await Promise.all(terminated.map((s) => gateway.request("remote-sessions.dismiss", { sessionId: s.id })));
+      this.fetchData();
+    } catch (err) { console.error(err); }
+  }
+
+  private formatUptime(createdAt: string): string {
+    const ms = Date.now() - new Date(createdAt).getTime();
+    const mins = Math.floor(ms / 60000);
+    const hours = Math.floor(mins / 60);
+    if (hours > 0) return `${hours}h ${mins % 60}m`;
+    return `${mins}m`;
+  }
+
+  private formatTimestamp(iso: string): string {
+    const d = new Date(iso);
+    return d.toLocaleString(undefined, {
+      month: "short", day: "numeric",
+      hour: "2-digit", minute: "2-digit",
+    });
+  }
+
+  render() {
+    const active = this.sessions.filter((s) => s.status === "starting" || s.status === "active");
+    const terminated = this.sessions.filter((s) => s.status === "terminated" || s.status === "error");
+
+    // Auto-expand terminated section if it has items
+    const showTerminated = this.terminatedExpanded || terminated.length > 0;
+
+    return html`
+      <div class="toolbar">
+        <h2>Claude Code Remote Control</h2>
+        <button class="primary" @click=${() => (this.showCreateForm = !this.showCreateForm)}>
+          ${this.showCreateForm ? "Cancel" : "+ New Remote"}
+        </button>
+      </div>
+
+      ${this.showCreateForm ? this.renderCreateForm() : ""}
+
+      <div class="section">
+        <h3>Active Remotes</h3>
+        ${active.length === 0
+          ? html`<div class="empty">No active remotes</div>`
+          : html`
+            <div class="session-grid">
+              ${active.map((s) => html`
+                <div class="session-card">
+                  <div class="session-header">
+                    <span class="session-name">${s.name}</span>
+                    <button class="danger small" @click=${() => this.closeSession(s.id)}>Close</button>
+                  </div>
+                  <div class="session-dir">${s.projectDir}</div>
+                  ${s.remoteUrl ? html`
+                    <div class="remote-url">
+                      <a href=${s.remoteUrl} target="_blank">${s.remoteUrl}</a>
+                      <button class="copy-btn" @click=${() => this.copyUrl(s.remoteUrl!)}>Copy</button>
+                    </div>
+                  ` : ""}
+                  <div class="session-meta">
+                    <span class="status-label">
+                      <span class="status-dot dot-${s.status}"></span>
+                      ${s.status}
+                    </span>
+                    <span>Uptime: ${this.formatUptime(s.createdAt)}</span>
+                  </div>
+                </div>
+              `)}
+            </div>
+          `}
+      </div>
+
+      <div class="section">
+        <div class="terminated-header" @click=${() => (this.terminatedExpanded = !this.terminatedExpanded)}>
+          <h3>Terminated Remotes (${terminated.length})</h3>
+          <span class="collapse-icon ${showTerminated && this.terminatedExpanded ? "expanded" : ""}">&#9654;</span>
+        </div>
+        ${this.terminatedExpanded ? html`
+          <div class="terminated-list">
+            ${terminated.length === 0
+              ? html`<div style="font-size:11px;color:var(--text-dim);padding:8px 0">No terminated remotes</div>`
+              : html`
+                <div style="display:flex;justify-content:flex-end;margin-bottom:8px">
+                  <button class="small" @click=${() => this.dismissAll()}>Clear All</button>
+                </div>
+                ${terminated.map((s) => html`
+                  <div class="terminated-card">
+                    <div class="terminated-row">
+                      <div class="terminated-info">
+                        <span class="terminated-name">${s.name}</span>
+                        ${s.terminationReason ? html`
+                          <span class="reason-badge reason-${s.terminationReason}">${s.terminationReason}</span>
+                        ` : ""}
+                        ${s.terminatedAt ? html`
+                          <span class="terminated-time">${this.formatTimestamp(s.terminatedAt)}</span>
+                        ` : ""}
+                      </div>
+                      <button class="small" @click=${() => this.dismissSession(s.id)}>Dismiss</button>
+                    </div>
+                    ${s.error ? html`<div class="error-msg">${s.error}</div>` : ""}
+                  </div>
+                `)}
+              `}
+          </div>
+        ` : ""}
+      </div>
+    `;
+  }
+
+  private renderCreateForm() {
+    if (this.projects.length === 0) {
+      return html`
+        <div class="form">
+          <div class="no-path-msg">
+            No projects with local path configured. Set a local path in Projects first.
+          </div>
+        </div>
+      `;
+    }
+
+    return html`
+      <form class="form" @submit=${this.createSession}>
+        <div class="form-row">
+          <label>Project</label>
+          <select class="project-select" required>
+            ${this.projects.map((p) => html`
+              <option value=${p.id}>${p.name} — ${p.localPath}</option>
+            `)}
+          </select>
+        </div>
+        <div class="form-row" style="justify-content:flex-end">
+          <button type="submit" class="primary" ?disabled=${this.creating}>
+            ${this.creating ? "Creating..." : "Create Remote"}
+          </button>
+        </div>
+      </form>
+    `;
+  }
+}
