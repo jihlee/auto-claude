@@ -187,6 +187,31 @@ export class RemoteSessionManager extends EventEmitter {
     return true;
   }
 
+  /**
+   * Rename a session's display name.
+   */
+  renameSession(sessionId: string, newName: string): boolean {
+    const session = this.sessions.get(sessionId);
+    if (!session) return false;
+
+    session.name = newName;
+
+    // Sync tmux window name for live sessions
+    if (session.status === "active" || session.status === "starting") {
+      tmux.renameWindow(TMUX_SESSION, session.windowIndex, newName);
+    }
+
+    this.persistSessions();
+    this.emitSessionEvent({
+      type: "session:renamed",
+      sessionId,
+      session,
+      timestamp: Date.now(),
+    });
+
+    return true;
+  }
+
   getSession(sessionId: string): RemoteSession | undefined {
     return this.sessions.get(sessionId);
   }

@@ -45,6 +45,20 @@ export function createWindow(session: string, windowName: string): number {
 }
 
 /**
+ * Rename a specific window in a tmux session.
+ */
+export function renameWindow(session: string, windowIndex: number, newName: string): void {
+  try {
+    execSync(
+      `tmux rename-window -t ${shellEscape(session)}:${windowIndex} ${shellEscape(newName)}`,
+      EXEC_OPTS,
+    );
+  } catch {
+    // Window may not exist — ignore
+  }
+}
+
+/**
  * Kill a specific window in a tmux session.
  */
 export function killWindow(session: string, windowIndex: number): void {

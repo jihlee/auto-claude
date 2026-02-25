@@ -28,6 +28,8 @@ export class PulseSessions extends LitElement {
   @state() private projects: ProjectInfo[] = [];
   @state() private showCreateForm = false;
   @state() private creating = false;
+  @state() private editingSessionId: string | null = null;
+  @state() private editingName = "";
 
   private uptimeTimer: ReturnType<typeof setInterval> | null = null;
   private unsubscribers: (() => void)[] = [];
@@ -155,6 +157,15 @@ export class PulseSessions extends LitElement {
 
     .empty { text-align: center; padding: 40px; color: var(--text-dim); font-size: 12px; }
     .no-path-msg { font-size: 11px; color: var(--text-dim); padding: 8px 0; }
+    .session-name { cursor: pointer; }
+    .session-name:hover { color: var(--accent); }
+    .rename-input {
+      font-family: inherit; font-size: 14px; font-weight: 600;
+      padding: 2px 6px; background: var(--bg); border: 1px solid var(--accent);
+      border-radius: 4px; color: var(--text); width: 100%;
+      box-sizing: border-box;
+    }
+    .rename-input:focus { outline: none; border-color: var(--accent-light); }
   `;
 
   @state() private terminatedExpanded = false;
@@ -231,6 +242,40 @@ export class PulseSessions extends LitElement {
     } catch (err) { console.error(err); }
   }
 
+  private startRename(session: RemoteSessionInfo): void {
+    this.editingSessionId = session.id;
+    this.editingName = session.name;
+    this.updateComplete.then(() => {
+      const input = this.shadowRoot!.querySelector(".rename-input") as HTMLInputElement;
+      input?.focus();
+      input?.select();
+    });
+  }
+
+  private async commitRename(): Promise<void> {
+    if (!this.editingSessionId) return;
+    try {
+      await gateway.request("remote-sessions.rename", {
+        sessionId: this.editingSessionId,
+        name: this.editingName,
+      });
+      this.fetchData();
+    } catch (err) {
+      console.error(err);
+    } finally {
+      this.editingSessionId = null;
+    }
+  }
+
+  private handleRenameKeydown(e: KeyboardEvent): void {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      this.commitRename();
+    } else if (e.key === "Escape") {
+      this.editingSessionId = null;
+    }
+  }
+
   private formatUptime(createdAt: string): string {
     const ms = Date.now() - new Date(createdAt).getTime();
     const mins = Math.floor(ms / 60000);
@@ -273,7 +318,15 @@ export class PulseSessions extends LitElement {
               ${active.map((s) => html`
                 <div class="session-card">
                   <div class="session-header">
-                    <span class="session-name">${s.name}</span>
+                    ${this.editingSessionId === s.id
+                      ? html`<input class="rename-input"
+                          .value=${this.editingName}
+                          @input=${(e: InputEvent) => { this.editingName = (e.target as HTMLInputElement).value; }}
+                          @blur=${() => this.commitRename()}
+                          @keydown=${(e: KeyboardEvent) => this.handleRenameKeydown(e)}
+                        />`
+                      : html`<span class="session-name" @dblclick=${() => this.startRename(s)} title="Double-click to rename">${s.name}</span>`
+                    }
                     <button class="danger small" @click=${() => this.closeSession(s.id)}>Close</button>
                   </div>
                   <div class="session-dir">${s.projectDir}</div>
