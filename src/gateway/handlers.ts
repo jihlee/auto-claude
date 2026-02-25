@@ -558,6 +558,15 @@ register("remote-sessions.dismiss", (req) => {
   return { dismissed: true };
 });
 
+register("remote-sessions.rename", (req) => {
+  const { sessionId, name } = req.params as { sessionId: string; name: string };
+  if (!sessionId?.trim()) throw { code: ErrorCodes.BAD_REQUEST, message: "sessionId is required" };
+  if (!name?.trim()) throw { code: ErrorCodes.BAD_REQUEST, message: "name is required" };
+  const ok = RemoteSessionManager.getInstance().renameSession(sessionId, name.trim());
+  if (!ok) throw { code: ErrorCodes.NOT_FOUND, message: "Session not found" };
+  return { renamed: true };
+});
+
 // ── Methods List ──
 
 register("methods", () => {

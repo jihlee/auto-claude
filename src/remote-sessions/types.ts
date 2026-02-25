@@ -19,7 +19,8 @@ export interface RemoteSessionEvent {
     | "session:closed"
     | "session:terminated"
     | "session:error"
-    | "session:dismissed";
+    | "session:dismissed"
+    | "session:renamed";
   sessionId: string;
   session?: RemoteSession;
   timestamp: number;
