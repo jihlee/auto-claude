@@ -19,6 +19,7 @@ export class PulseApp extends LitElement {
   @state() private connected = false;
   @state() private online = navigator.onLine;
   @state() private sidebarOpen = false;
+  @state() private darkMode = document.documentElement.getAttribute("data-theme") === "dark";
 
   static styles = css`
     :host {
@@ -124,9 +125,25 @@ export class PulseApp extends LitElement {
       text-align: center;
     }
 
-    .status-bar {
-      padding: 12px 16px;
+    .sidebar-footer {
       border-top: 1px solid var(--border);
+      padding: 8px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .theme-toggle {
+      display: flex; align-items: center; gap: 8px;
+      padding: 8px 4px; cursor: pointer;
+      background: none; border: none; color: var(--text-dim);
+      font-family: inherit; font-size: 11px; width: 100%;
+    }
+    .theme-toggle:hover { color: var(--text); }
+    .theme-toggle .icon { font-size: 14px; width: 20px; text-align: center; }
+
+    .status-bar {
+      padding: 6px 4px;
       font-size: 10px;
       color: var(--text-dim);
       display: flex;
@@ -192,6 +209,17 @@ export class PulseApp extends LitElement {
     this.sidebarOpen = false;
   }
 
+  private toggleTheme(): void {
+    this.darkMode = !this.darkMode;
+    if (this.darkMode) {
+      document.documentElement.setAttribute("data-theme", "dark");
+      localStorage.setItem("pulse-theme", "dark");
+    } else {
+      document.documentElement.removeAttribute("data-theme");
+      localStorage.removeItem("pulse-theme");
+    }
+  }
+
   private renderView() {
     switch (this.currentView) {
       case "dashboard":
@@ -247,9 +275,15 @@ export class PulseApp extends LitElement {
           <span class="icon">&#9881;</span> Config
         </button>
       </nav>
-      <div class="status-bar">
-        <span class="status-dot ${this.connected && this.online ? "connected" : ""}"></span>
-        ${!this.online ? "Offline" : this.connected ? "Connected" : "Disconnected"}
+      <div class="sidebar-footer">
+        <button class="theme-toggle" @click=${() => this.toggleTheme()}>
+          <span class="icon">${this.darkMode ? "\u2600" : "\u263D"}</span>
+          ${this.darkMode ? "Light Mode" : "Dark Mode"}
+        </button>
+        <div class="status-bar">
+          <span class="status-dot ${this.connected && this.online ? "connected" : ""}"></span>
+          ${!this.online ? "Offline" : this.connected ? "Connected" : "Disconnected"}
+        </div>
       </div>
     `;
   }
