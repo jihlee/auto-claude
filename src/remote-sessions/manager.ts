@@ -195,6 +195,12 @@ export class RemoteSessionManager extends EventEmitter {
     if (!session) return false;
 
     session.name = newName;
+
+    // Sync tmux window name for live sessions
+    if (session.status === "active" || session.status === "starting") {
+      tmux.renameWindow(TMUX_SESSION, session.windowIndex, newName);
+    }
+
     this.persistSessions();
     this.emitSessionEvent({
       type: "session:renamed",

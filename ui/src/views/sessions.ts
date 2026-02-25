@@ -253,14 +253,11 @@ export class PulseSessions extends LitElement {
   }
 
   private async commitRename(): Promise<void> {
-    if (!this.editingSessionId || !this.editingName.trim()) {
-      this.editingSessionId = null;
-      return;
-    }
+    if (!this.editingSessionId) return;
     try {
       await gateway.request("remote-sessions.rename", {
         sessionId: this.editingSessionId,
-        name: this.editingName.trim(),
+        name: this.editingName,
       });
       this.fetchData();
     } catch (err) {
