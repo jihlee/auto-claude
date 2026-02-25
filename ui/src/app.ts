@@ -185,8 +185,24 @@ export class PulseApp extends LitElement {
     }
   `;
 
+  private isValidView(v: string): v is View {
+    return ["dashboard", "agents", "agent-detail", "projects", "sessions", "heartbeat", "logs", "config"].includes(v);
+  }
+
   connectedCallback(): void {
     super.connectedCallback();
+
+    const hash = window.location.hash.slice(1);
+    if (hash && this.isValidView(hash)) {
+      this.currentView = hash as View;
+    }
+    window.addEventListener("hashchange", () => {
+      const h = window.location.hash.slice(1);
+      if (h && this.isValidView(h)) {
+        this.currentView = h as View;
+      }
+    });
+
     gateway.on("connection", (data: { connected: boolean }) => {
       this.connected = data.connected;
     });
@@ -200,12 +216,14 @@ export class PulseApp extends LitElement {
       } else if (detail?.view) {
         this.currentView = detail.view;
         this.viewParam = detail.param ?? "";
+        window.location.hash = detail.view;
       }
     }) as EventListener);
   }
 
   private navigate(view: View): void {
     this.currentView = view;
+    window.location.hash = view;
     this.sidebarOpen = false;
   }
 

@@ -209,6 +209,11 @@ export class PulseDashboard extends LitElement {
       this.fetchData();
     });
     this.unsubscribers.push(unsub);
+
+    const connUnsub = gateway.on("connection", (data: { connected: boolean }) => {
+      if (data.connected) this.fetchData();
+    });
+    this.unsubscribers.push(connUnsub);
   }
 
   disconnectedCallback(): void {

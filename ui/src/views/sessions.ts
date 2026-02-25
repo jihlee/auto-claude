@@ -30,8 +30,10 @@ export class PulseSessions extends LitElement {
   @state() private creating = false;
   @state() private editingSessionId: string | null = null;
   @state() private editingName = "";
+  @state() private skipPermissions = false;
 
   private uptimeTimer: ReturnType<typeof setInterval> | null = null;
+  private startingPollTimer: ReturnType<typeof setInterval> | null = null;
   private unsubscribers: (() => void)[] = [];
 
   static styles = css`
@@ -155,6 +157,17 @@ export class PulseSessions extends LitElement {
     }
     .copy-btn:hover { border-color: var(--accent); color: var(--text); }
 
+    .checkbox-row {
+      display: flex; align-items: center; gap: 8px;
+    }
+    .checkbox-row input[type="checkbox"] {
+      accent-color: var(--accent);
+    }
+    .checkbox-row label {
+      font-size: 11px; color: var(--text-dim); cursor: pointer;
+      display: flex; align-items: center; gap: 6px;
+    }
+
     .empty { text-align: center; padding: 40px; color: var(--text-dim); font-size: 12px; }
     .no-path-msg { font-size: 11px; color: var(--text-dim); padding: 8px 0; }
     .session-name { cursor: pointer; }
@@ -178,11 +191,16 @@ export class PulseSessions extends LitElement {
     this.unsubscribers.push(unsub);
 
     this.uptimeTimer = setInterval(() => this.requestUpdate(), 30000);
+
+    this.startingPollTimer = setInterval(() => {
+      if (this.sessions.some(s => s.status === "starting")) this.fetchData();
+    }, 2000);
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     if (this.uptimeTimer) clearInterval(this.uptimeTimer);
+    if (this.startingPollTimer) clearInterval(this.startingPollTimer);
     for (const unsub of this.unsubscribers) unsub();
   }
 
@@ -198,13 +216,15 @@ export class PulseSessions extends LitElement {
     } catch { /* retry on next event */ }
   }
 
-  private async createSession(e: Event): Promise<void> {
-    e.preventDefault();
+  private async createSession(): Promise<void> {
     const select = this.shadowRoot!.querySelector(".project-select") as HTMLSelectElement;
     if (!select?.value) return;
     this.creating = true;
     try {
-      await gateway.request("remote-sessions.create", { projectId: select.value });
+      await gateway.request("remote-sessions.create", {
+        projectId: select.value,
+        skipPermissions: this.skipPermissions,
+      });
       this.showCreateForm = false;
       this.fetchData();
     } catch (err) {
@@ -398,7 +418,7 @@ export class PulseSessions extends LitElement {
     }
 
     return html`
-      <form class="form" @submit=${this.createSession}>
+      <div class="form">
         <div class="form-row">
           <label>Project</label>
           <select class="project-select" required>
@@ -407,12 +427,19 @@ export class PulseSessions extends LitElement {
             `)}
           </select>
         </div>
+        <div class="form-row checkbox-row">
+          <label>
+            <input type="checkbox" .checked=${this.skipPermissions}
+                   @change=${(e: Event) => { this.skipPermissions = (e.target as HTMLInputElement).checked; }} />
+            Skip Permissions (--dangerously-skip-permissions)
+          </label>
+        </div>
         <div class="form-row" style="justify-content:flex-end">
-          <button type="submit" class="primary" ?disabled=${this.creating}>
+          <button class="primary" @click=${() => this.createSession()} ?disabled=${this.creating}>
             ${this.creating ? "Creating..." : "Create Remote"}
           </button>
         </div>
-      </form>
+      </div>
     `;
   }
 }

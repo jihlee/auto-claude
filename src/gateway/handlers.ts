@@ -526,7 +526,7 @@ register("remote-sessions.list", () => {
 });
 
 register("remote-sessions.create", async (req) => {
-  const { projectId } = req.params as { projectId: string };
+  const { projectId, skipPermissions } = req.params as { projectId: string; skipPermissions?: boolean };
   if (!projectId?.trim()) throw { code: ErrorCodes.BAD_REQUEST, message: "projectId is required" };
 
   // Resolve project info
@@ -538,6 +538,7 @@ register("remote-sessions.create", async (req) => {
     projectId: project.id,
     projectDir: project.localPath,
     name: project.name,
+    skipPermissions: skipPermissions ?? false,
   });
   return session;
 });
