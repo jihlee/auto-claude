@@ -10,6 +10,7 @@ import { syncClaudeAgents } from "./agents/claude-discovery.js";
 import { ProjectManager } from "./projects/manager.js";
 import { detectProject, scanDirectory, discoverClaudeProjects } from "./projects/discovery.js";
 import { RemoteSessionManager } from "./remote-sessions/manager.js";
+import { syslog } from "./gateway/system-log.js";
 
 const program = new Command();
 
@@ -36,29 +37,36 @@ program
     console.log(chalk.bold.cyan("\n  Claude Pulse v0.3.0\n"));
     console.log(chalk.dim("  Project-centric agent orchestration for Claude Code CLI\n"));
 
+    syslog.info("startup", "Claude Pulse v0.3.0 starting");
+
     // Initialize agent manager
     const mgr = AgentManager.getInstance();
     mgr.initialize();
+    syslog.info("startup", `Loaded ${mgr.getAllAgents().length} agents`);
     console.log(chalk.green(`  ✓ Loaded ${mgr.getAllAgents().length} agents`));
 
     // Discover Claude Code agents from ~/.claude/agents
     const discovery = syncClaudeAgents();
     if (discovery.created > 0 || discovery.updated > 0) {
+      syslog.info("startup", `Discovered ${discovery.discovered.length} Claude agents`, `created: ${discovery.created}, updated: ${discovery.updated}`);
       console.log(chalk.green(`  ✓ Discovered ${discovery.discovered.length} Claude agents (${discovery.created} new, ${discovery.updated} updated)`));
     }
 
     // Initialize project manager
     const projectMgr = ProjectManager.getInstance();
     projectMgr.initialize();
+    syslog.info("startup", `Loaded ${projectMgr.getAllProjects().length} projects`);
     console.log(chalk.green(`  ✓ Loaded ${projectMgr.getAllProjects().length} projects`));
 
     // Initialize remote session manager
     const sessionMgr = RemoteSessionManager.getInstance();
     sessionMgr.initialize();
+    syslog.info("startup", "Remote session manager started");
     console.log(chalk.green(`  ✓ Remote session manager started (watchdog: 5s)`));
 
     // Refresh agent discovery registry
     refreshAgentRegistry();
+    syslog.info("startup", "Agent registry refreshed");
     console.log(chalk.green("  ✓ Agent registry refreshed"));
 
     // Start gateway
@@ -69,8 +77,10 @@ program
     // Start heartbeat runner
     const hb = HeartbeatRunner.getInstance();
     hb.start();
+    syslog.info("startup", "Heartbeat runner started");
     console.log(chalk.green("  ✓ Heartbeat runner started"));
     console.log(chalk.green("  ✓ Linear webhook at POST /api/webhooks/linear"));
+    syslog.info("startup", "System ready");
     console.log(chalk.green("  ✓ System ready\n"));
 
     // Handle shutdown

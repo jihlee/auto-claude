@@ -6,31 +6,36 @@ interface PendingRequest {
   timer: ReturnType<typeof setTimeout>;
 }
 
+const RECONNECT_BASE_MS = 1000;
+const RECONNECT_MAX_MS = 30000;
+
 export class GatewayClient {
   private ws: WebSocket | null = null;
   private pending = new Map<string, PendingRequest>();
   private eventHandlers = new Map<string, Set<FrameHandler>>();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private reconnectAttempt = 0;
   private msgId = 0;
   private _connected = false;
   private _clientId: string | null = null;
+  private wsUrl: string | null = null;
 
   get connected(): boolean {
     return this._connected;
   }
 
   connect(url?: string): void {
-    const wsUrl = url ?? `ws://${window.location.hostname}:${window.location.port || "18888"}`;
+    this.wsUrl = url ?? this.wsUrl ?? `ws://${window.location.hostname}:${window.location.port || "18888"}`;
 
     try {
-      this.ws = new WebSocket(wsUrl);
+      this.ws = new WebSocket(this.wsUrl);
     } catch {
       this.scheduleReconnect();
       return;
     }
 
     this.ws.onopen = () => {
-      console.log("[ws] Connected");
+      console.log("[ws] Socket opened");
     };
 
     this.ws.onmessage = (ev) => {
@@ -42,9 +47,11 @@ export class GatewayClient {
       }
     };
 
-    this.ws.onclose = () => {
-      console.log("[ws] Disconnected");
+    this.ws.onclose = (ev) => {
+      const wasConnected = this._connected;
       this._connected = false;
+      console.log(`[ws] Disconnected (code: ${ev.code}, wasAuth: ${wasConnected})`);
+      this.rejectAllPending();
       this.emitLocal("connection", { connected: false });
       this.scheduleReconnect();
     };
@@ -56,6 +63,10 @@ export class GatewayClient {
 
   disconnect(): void {
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    this.reconnectAttempt = 0;
+    this._connected = false;
+    this.rejectAllPending();
     this.ws?.close();
     this.ws = null;
   }
@@ -118,8 +129,11 @@ export class GatewayClient {
         // Auth response
         if (frame.ok) {
           this._connected = true;
+          this.reconnectAttempt = 0;
           console.log("[ws] Authenticated");
           this.emitLocal("connection", { connected: true });
+        } else {
+          console.error("[ws] Auth failed:", frame.error?.message);
         }
         return;
       }
@@ -144,13 +158,26 @@ export class GatewayClient {
     }
   }
 
+  private rejectAllPending(): void {
+    for (const [id, req] of this.pending) {
+      clearTimeout(req.timer);
+      req.reject(new Error("Connection closed"));
+    }
+    this.pending.clear();
+  }
+
   private scheduleReconnect(): void {
     if (this.reconnectTimer) return;
+    const delay = Math.min(
+      RECONNECT_BASE_MS * Math.pow(2, this.reconnectAttempt),
+      RECONNECT_MAX_MS
+    );
+    this.reconnectAttempt++;
+    console.log(`[ws] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempt})`);
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
-      console.log("[ws] Reconnecting...");
       this.connect();
-    }, 3000);
+    }, delay);
   }
 }
 

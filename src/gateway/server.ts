@@ -23,13 +23,18 @@ import {
 } from "./protocol.js";
 import { getHandler } from "./handlers.js";
 import type { GatewayConfig } from "../config/schema.js";
+import { syslog } from "./system-log.js";
 
 interface ConnectedClient {
   id: string;
   ws: WebSocket;
   authenticated: boolean;
   connectedAt: number;
+  lastPong: number;
 }
+
+const PING_INTERVAL_MS = 30_000;
+const PONG_TIMEOUT_MS = 10_000;
 
 export class GatewayServer {
   private app: ReturnType<typeof express>;
@@ -38,14 +43,15 @@ export class GatewayServer {
   private clients = new Map<string, ConnectedClient>();
   private eventSeq = 0;
   private config: GatewayConfig;
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(config: GatewayConfig) {
     this.config = config;
     this.app = express();
     this.httpServer = createServer(this.app);
     this.wss = new WebSocketServer({ server: this.httpServer });
-    this.wss.on("error", () => {
-      // Handled by httpServer error handler
+    this.wss.on("error", (err) => {
+      syslog.error("websocket", "WebSocketServer error", err.message);
     });
 
     this.setupHttp();
@@ -136,18 +142,24 @@ export class GatewayServer {
   private setupWebSocket(): void {
     this.wss.on("connection", (ws) => {
       const clientId = nanoid(8);
+      const now = Date.now();
       const client: ConnectedClient = {
         id: clientId,
         ws,
-        authenticated: !this.config.auth.token, // Auto-auth if no token set
-        connectedAt: Date.now(),
+        authenticated: !this.config.auth.token,
+        connectedAt: now,
+        lastPong: now,
       };
 
       this.clients.set(clientId, client);
-      console.log(`[gateway] Client connected: ${clientId} (total: ${this.clients.size})`);
+      syslog.info("ws", `Client connected: ${clientId}`, `total: ${this.clients.size}`);
 
       // Send challenge
       this.sendToClient(client, makeEvent("connect.challenge", { clientId }));
+
+      ws.on("pong", () => {
+        client.lastPong = Date.now();
+      });
 
       ws.on("message", async (data) => {
         const raw = data.toString();
@@ -160,17 +172,20 @@ export class GatewayServer {
         if (req.method === "connect") {
           const params = req.params as { token?: string } | undefined;
           if (this.config.auth.token && params?.token !== this.config.auth.token) {
+            syslog.warn("auth", `Auth failed for client ${clientId}`, "Invalid token");
             this.sendToClient(client, makeError(req.id, ErrorCodes.UNAUTHORIZED, "Invalid token"));
             ws.close();
             return;
           }
           client.authenticated = true;
+          syslog.info("auth", `Client authenticated: ${clientId}`);
           this.sendToClient(client, makeResponse(req.id, { status: "hello-ok", clientId }));
           return;
         }
 
         // Require auth for all other methods
         if (!client.authenticated) {
+          syslog.warn("auth", `Unauthenticated request from ${clientId}`, req.method);
           this.sendToClient(client, makeError(req.id, ErrorCodes.UNAUTHORIZED, "Not authenticated"));
           return;
         }
@@ -178,6 +193,7 @@ export class GatewayServer {
         // Route to handler
         const handler = getHandler(req.method);
         if (!handler) {
+          syslog.warn("handler", `Unknown method: ${req.method}`, `client: ${clientId}`);
           this.sendToClient(client, makeError(req.id, ErrorCodes.NOT_FOUND, `Unknown method: ${req.method}`));
           return;
         }
@@ -188,24 +204,42 @@ export class GatewayServer {
         } catch (err: unknown) {
           if (err && typeof err === "object" && "code" in err && "message" in err) {
             const e = err as { code: number; message: string };
+            syslog.error("handler", `Handler error: ${req.method}`, e.message);
             this.sendToClient(client, makeError(req.id, e.code, e.message));
           } else {
             const message = err instanceof Error ? err.message : String(err);
+            syslog.error("handler", `Handler exception: ${req.method}`, message);
             this.sendToClient(client, makeError(req.id, ErrorCodes.INTERNAL, message));
           }
         }
       });
 
-      ws.on("close", () => {
+      ws.on("close", (code, reason) => {
         this.clients.delete(clientId);
-        console.log(`[gateway] Client disconnected: ${clientId} (total: ${this.clients.size})`);
+        syslog.info("ws", `Client disconnected: ${clientId}`, `code: ${code}, reason: ${reason?.toString() || "none"}, total: ${this.clients.size}`);
       });
 
       ws.on("error", (err) => {
-        console.error(`[gateway] Client error: ${clientId}`, err.message);
+        syslog.error("ws", `Client error: ${clientId}`, err.message);
         this.clients.delete(clientId);
       });
     });
+
+    // Ping all clients periodically to keep connections alive
+    this.pingTimer = setInterval(() => {
+      const now = Date.now();
+      for (const [id, client] of this.clients) {
+        if (now - client.lastPong > PING_INTERVAL_MS + PONG_TIMEOUT_MS) {
+          syslog.warn("ws", `Client ${id} pong timeout, terminating`, `last pong: ${now - client.lastPong}ms ago`);
+          client.ws.terminate();
+          this.clients.delete(id);
+          continue;
+        }
+        if (client.ws.readyState === WebSocket.OPEN) {
+          client.ws.ping();
+        }
+      }
+    }, PING_INTERVAL_MS);
   }
 
   private setupEventForwarding(): void {
@@ -216,28 +250,34 @@ export class GatewayServer {
     const projectMgr = ProjectManager.getInstance();
 
     mgr.on("agent-event", (event) => {
+      syslog.debug("event", `agent: ${event.type}`, event.agentId);
       this.broadcast(makeEvent("agent", event));
     });
 
     hb.on("heartbeat-event", (event) => {
+      syslog.debug("event", `heartbeat: ${event.type}`, event.agentId);
       this.broadcast(makeEvent("heartbeat", event));
     });
 
     msgStore.on("message-event", (event) => {
+      syslog.debug("event", `message: ${event.type}`);
       this.broadcast(makeEvent("message", event));
     });
 
     sharedMem.on("memory-event", (event) => {
+      syslog.debug("event", `memory: ${event.type}`);
       this.broadcast(makeEvent("memory", event));
     });
 
     projectMgr.on("project-event", (event) => {
+      syslog.debug("event", `project: ${event.type}`);
       this.broadcast(makeEvent("project", event));
     });
 
     const sessionMgr = RemoteSessionManager.getInstance();
 
     sessionMgr.on("session-event", (event) => {
+      syslog.debug("event", `remote-session: ${event.type}`);
       this.broadcast(makeEvent("remote-session", event));
     });
   }
@@ -262,13 +302,16 @@ export class GatewayServer {
     return new Promise((resolve, reject) => {
       this.httpServer.on("error", (err: NodeJS.ErrnoException) => {
         if (err.code === "EADDRINUSE") {
+          syslog.error("server", `Port ${this.config.port} already in use`);
           console.error(`[gateway] Port ${this.config.port} already in use. Stop existing server or use --port <port>`);
         } else {
+          syslog.error("server", `Server error: ${err.message}`);
           console.error(`[gateway] Server error:`, err.message);
         }
         reject(err);
       });
       this.httpServer.listen(this.config.port, this.config.host, () => {
+        syslog.info("server", `Gateway started on ${this.config.host}:${this.config.port}`);
         console.log(`[gateway] Server running at http://${this.config.host}:${this.config.port}`);
         console.log(`[gateway] WebSocket at ws://${this.config.host}:${this.config.port}`);
         console.log(`[gateway] Linear webhook at POST /api/webhooks/linear`);
@@ -278,6 +321,13 @@ export class GatewayServer {
   }
 
   async stop(): Promise<void> {
+    syslog.info("server", "Gateway shutting down");
+
+    if (this.pingTimer) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
+
     const hb = HeartbeatRunner.getInstance();
     hb.stop();
 
@@ -294,6 +344,7 @@ export class GatewayServer {
     return new Promise((resolve) => {
       this.wss.close(() => {
         this.httpServer.close(() => {
+          syslog.info("server", "Gateway stopped");
           console.log("[gateway] Server stopped");
           resolve();
         });
