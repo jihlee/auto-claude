@@ -16,6 +16,7 @@ import { scanDirectory, discoverClaudeProjects } from "../projects/discovery.js"
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
+import { syslog, type SystemLogLevel } from "./system-log.js";
 
 type HandlerFn = (req: GatewayRequest) => Promise<unknown> | unknown;
 
@@ -566,6 +567,24 @@ register("remote-sessions.rename", (req) => {
   const ok = RemoteSessionManager.getInstance().renameSession(sessionId, name.trim());
   if (!ok) throw { code: ErrorCodes.NOT_FOUND, message: "Session not found" };
   return { renamed: true };
+});
+
+// ── System Logs ──
+
+register("system-logs.list", (req) => {
+  const { level, category, limit, since } = (req.params ?? {}) as {
+    level?: SystemLogLevel;
+    category?: string;
+    limit?: number;
+    since?: number;
+  };
+  return syslog.getEntries({ level, category, limit: limit ?? 200, since });
+});
+
+register("system-logs.clear", () => {
+  syslog.clear();
+  syslog.info("system", "System logs cleared by admin");
+  return { cleared: true };
 });
 
 // ── Methods List ──
