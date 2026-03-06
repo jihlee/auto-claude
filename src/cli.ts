@@ -37,6 +37,17 @@ program
     console.log(chalk.bold.cyan("\n  Claude Pulse v0.3.0\n"));
     console.log(chalk.dim("  Project-centric agent orchestration for Claude Code CLI\n"));
 
+    // Check claude CLI is available
+    try {
+      const { execSync } = await import("node:child_process");
+      execSync("claude --version", { stdio: "pipe" });
+      console.log(chalk.green("  ✓ claude CLI found"));
+    } catch {
+      console.error(chalk.red("  ✗ claude CLI not found in PATH"));
+      console.error(chalk.dim("    Install it: https://docs.anthropic.com/en/docs/claude-code"));
+      process.exit(1);
+    }
+
     syslog.info("startup", "Claude Pulse v0.3.0 starting");
 
     // Initialize agent manager
