@@ -96,6 +96,8 @@ export const GatewayConfigSchema = z.object({
   auth: z
     .object({
       token: z.string().optional(),
+      username: z.string().optional(),
+      passwordHash: z.string().optional(),
     })
     .default({}),
 });

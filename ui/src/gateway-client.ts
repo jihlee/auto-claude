@@ -8,6 +8,7 @@ interface PendingRequest {
 
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 30000;
+const SESSION_KEY = "pulse-session";
 
 export class GatewayClient {
   private ws: WebSocket | null = null;
@@ -19,28 +20,36 @@ export class GatewayClient {
   private _connected = false;
   private _clientId: string | null = null;
   private wsUrl: string | null = null;
-  private authToken: string | null = null;
-  private tokenFetched = false;
+  private sessionToken: string | null = null;
 
   get connected(): boolean {
     return this._connected;
   }
 
-  async connect(url?: string): Promise<void> {
+  constructor() {
+    this.sessionToken = localStorage.getItem(SESSION_KEY);
+  }
+
+  setSessionToken(token: string): void {
+    this.sessionToken = token;
+    localStorage.setItem(SESSION_KEY, token);
+  }
+
+  clearSession(): void {
+    this.sessionToken = null;
+    localStorage.removeItem(SESSION_KEY);
+  }
+
+  hasSession(): boolean {
+    return !!this.sessionToken;
+  }
+
+  connect(url?: string): void {
     this.wsUrl = url ?? this.wsUrl ?? `ws://${window.location.hostname}:${window.location.port || "18888"}`;
 
-    // Fetch auth token from server on first connect
-    if (!this.tokenFetched) {
-      try {
-        const resp = await fetch("/api/auth/token");
-        if (resp.ok) {
-          const data = await resp.json();
-          this.authToken = data.token ?? null;
-        }
-      } catch {
-        // If token fetch fails, try connecting without token
-      }
-      this.tokenFetched = true;
+    if (!this.sessionToken) {
+      // No session, don't attempt WS connection
+      return;
     }
 
     try {
@@ -69,6 +78,13 @@ export class GatewayClient {
       console.log(`[ws] Disconnected (code: ${ev.code}, wasAuth: ${wasConnected})`);
       this.rejectAllPending();
       this.emitLocal("connection", { connected: false });
+      // Don't reconnect if auth was rejected (invalid session)
+      if (ev.code === 1000 && !wasConnected) {
+        // Server closed after auth failure - session expired
+        this.clearSession();
+        this.emitLocal("auth-required", {});
+        return;
+      }
       this.scheduleReconnect();
     };
 
@@ -123,12 +139,13 @@ export class GatewayClient {
       // Handle connection challenge
       if (frame.event === "connect.challenge") {
         this._clientId = frame.payload?.clientId;
-        const params: Record<string, string> = {};
-        if (this.authToken) {
-          params.token = this.authToken;
-        }
         this.ws?.send(
-          JSON.stringify({ type: "req", id: "auth", method: "connect", params })
+          JSON.stringify({
+            type: "req",
+            id: "auth",
+            method: "connect",
+            params: { sessionToken: this.sessionToken },
+          })
         );
         return;
       }
@@ -187,6 +204,7 @@ export class GatewayClient {
 
   private scheduleReconnect(): void {
     if (this.reconnectTimer) return;
+    if (!this.sessionToken) return; // Don't reconnect without session
     const delay = Math.min(
       RECONNECT_BASE_MS * Math.pow(2, this.reconnectAttempt),
       RECONNECT_MAX_MS
