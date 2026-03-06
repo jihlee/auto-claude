@@ -62,6 +62,11 @@ export class GatewayServer {
   private setupHttp(): void {
     this.app.use(express.json());
 
+    // Auth token endpoint - serves token to same-origin UI clients
+    this.app.get("/api/auth/token", (_req: Request, res: Response) => {
+      res.json({ token: this.config.auth.token || null });
+    });
+
     // Health endpoint
     this.app.get("/health", (_req: Request, res: Response) => {
       const mgr = AgentManager.getInstance();

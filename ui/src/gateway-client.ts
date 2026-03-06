@@ -19,13 +19,29 @@ export class GatewayClient {
   private _connected = false;
   private _clientId: string | null = null;
   private wsUrl: string | null = null;
+  private authToken: string | null = null;
+  private tokenFetched = false;
 
   get connected(): boolean {
     return this._connected;
   }
 
-  connect(url?: string): void {
+  async connect(url?: string): Promise<void> {
     this.wsUrl = url ?? this.wsUrl ?? `ws://${window.location.hostname}:${window.location.port || "18888"}`;
+
+    // Fetch auth token from server on first connect
+    if (!this.tokenFetched) {
+      try {
+        const resp = await fetch("/api/auth/token");
+        if (resp.ok) {
+          const data = await resp.json();
+          this.authToken = data.token ?? null;
+        }
+      } catch {
+        // If token fetch fails, try connecting without token
+      }
+      this.tokenFetched = true;
+    }
 
     try {
       this.ws = new WebSocket(this.wsUrl);
@@ -107,9 +123,12 @@ export class GatewayClient {
       // Handle connection challenge
       if (frame.event === "connect.challenge") {
         this._clientId = frame.payload?.clientId;
-        // Auto-connect (no auth for now)
+        const params: Record<string, string> = {};
+        if (this.authToken) {
+          params.token = this.authToken;
+        }
         this.ws?.send(
-          JSON.stringify({ type: "req", id: "auth", method: "connect", params: {} })
+          JSON.stringify({ type: "req", id: "auth", method: "connect", params })
         );
         return;
       }
