@@ -101,7 +101,7 @@ ExecStart=$BUN run $DEPLOY_DIR/dist/cli.js start --port $PORT --host $HOST
 Restart=on-failure
 RestartSec=5
 Environment=NODE_ENV=production
-Environment=PATH=$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=$HOME/.local/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin
 
 [Install]
 WantedBy=default.target
