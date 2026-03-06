@@ -24,6 +24,7 @@ import {
 import { getHandler } from "./handlers.js";
 import type { GatewayConfig } from "../config/schema.js";
 import { syslog } from "./system-log.js";
+import { isSetupDone, createUser, login, validateSession, logout } from "./auth.js";
 
 interface ConnectedClient {
   id: string;
@@ -62,9 +63,49 @@ export class GatewayServer {
   private setupHttp(): void {
     this.app.use(express.json());
 
-    // Auth token endpoint - serves token to same-origin UI clients
-    this.app.get("/api/auth/token", (_req: Request, res: Response) => {
-      res.json({ token: this.config.auth.token || null });
+    // Auth endpoints
+    this.app.get("/api/auth/status", (_req: Request, res: Response) => {
+      res.json({ needsSetup: !isSetupDone() });
+    });
+
+    this.app.post("/api/auth/setup", (req: Request, res: Response) => {
+      const { username, password } = req.body as { username?: string; password?: string };
+      if (!username?.trim() || !password) {
+        res.status(400).json({ error: "username and password required" });
+        return;
+      }
+      if (password.length < 4) {
+        res.status(400).json({ error: "password must be at least 4 characters" });
+        return;
+      }
+      if (isSetupDone()) {
+        res.status(409).json({ error: "Account already exists" });
+        return;
+      }
+      createUser(username.trim(), password);
+      const token = login(username.trim(), password)!;
+      res.json({ ok: true, token });
+    });
+
+    this.app.post("/api/auth/login", (req: Request, res: Response) => {
+      const { username, password } = req.body as { username?: string; password?: string };
+      if (!username || !password) {
+        res.status(400).json({ error: "username and password required" });
+        return;
+      }
+      const token = login(username, password);
+      if (!token) {
+        syslog.warn("auth", `Login failed: ${username}`);
+        res.status(401).json({ error: "Invalid credentials" });
+        return;
+      }
+      res.json({ ok: true, token });
+    });
+
+    this.app.post("/api/auth/logout", (req: Request, res: Response) => {
+      const token = (req.headers.authorization ?? "").replace("Bearer ", "");
+      if (token) logout(token);
+      res.json({ ok: true });
     });
 
     // Health endpoint
@@ -151,7 +192,7 @@ export class GatewayServer {
       const client: ConnectedClient = {
         id: clientId,
         ws,
-        authenticated: !this.config.auth.token,
+        authenticated: false,
         connectedAt: now,
         lastPong: now,
       };
@@ -175,10 +216,10 @@ export class GatewayServer {
 
         // Handle auth
         if (req.method === "connect") {
-          const params = req.params as { token?: string } | undefined;
-          if (this.config.auth.token && params?.token !== this.config.auth.token) {
-            syslog.warn("auth", `Auth failed for client ${clientId}`, "Invalid token");
-            this.sendToClient(client, makeError(req.id, ErrorCodes.UNAUTHORIZED, "Invalid token"));
+          const params = req.params as { sessionToken?: string } | undefined;
+          if (!params?.sessionToken || !validateSession(params.sessionToken)) {
+            syslog.warn("auth", `Auth failed for client ${clientId}`, "Invalid or missing session token");
+            this.sendToClient(client, makeError(req.id, ErrorCodes.UNAUTHORIZED, "Invalid session"));
             ws.close();
             return;
           }
