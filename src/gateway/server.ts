@@ -24,7 +24,7 @@ import {
 import { getHandler } from "./handlers.js";
 import type { GatewayConfig } from "../config/schema.js";
 import { syslog } from "./system-log.js";
-import { isSetupDone, createUser, login, validateSession, logout } from "./auth.js";
+import { isSetupDone, createUser, login, validateSession, logout, stopSessionCleanup } from "./auth.js";
 
 interface ConnectedClient {
   id: string;
@@ -68,32 +68,36 @@ export class GatewayServer {
       res.json({ needsSetup: !isSetupDone() });
     });
 
-    this.app.post("/api/auth/setup", (req: Request, res: Response) => {
+    this.app.post("/api/auth/setup", async (req: Request, res: Response) => {
       const { username, password } = req.body as { username?: string; password?: string };
       if (!username?.trim() || !password) {
         res.status(400).json({ error: "username and password required" });
         return;
       }
-      if (password.length < 4) {
-        res.status(400).json({ error: "password must be at least 4 characters" });
+      if (password.length < 8) {
+        res.status(400).json({ error: "password must be at least 8 characters" });
         return;
       }
       if (isSetupDone()) {
         res.status(409).json({ error: "Account already exists" });
         return;
       }
-      createUser(username.trim(), password);
-      const token = login(username.trim(), password)!;
+      await createUser(username.trim(), password);
+      const token = await login(username.trim(), password);
+      if (!token) {
+        res.status(500).json({ error: "Account created but login failed" });
+        return;
+      }
       res.json({ ok: true, token });
     });
 
-    this.app.post("/api/auth/login", (req: Request, res: Response) => {
+    this.app.post("/api/auth/login", async (req: Request, res: Response) => {
       const { username, password } = req.body as { username?: string; password?: string };
       if (!username || !password) {
         res.status(400).json({ error: "username and password required" });
         return;
       }
-      const token = login(username, password);
+      const token = await login(username, password);
       if (!token) {
         syslog.warn("auth", `Login failed: ${username}`);
         res.status(401).json({ error: "Invalid credentials" });
@@ -368,6 +372,8 @@ export class GatewayServer {
 
   async stop(): Promise<void> {
     syslog.info("server", "Gateway shutting down");
+
+    stopSessionCleanup();
 
     if (this.pingTimer) {
       clearInterval(this.pingTimer);

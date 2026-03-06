@@ -33,8 +33,8 @@ class SystemLogStore {
       detail,
     };
     this.entries.push(entry);
-    if (this.entries.length > MAX_ENTRIES) {
-      this.entries = this.entries.slice(-MAX_ENTRIES);
+    while (this.entries.length > MAX_ENTRIES) {
+      this.entries.shift();
     }
     return entry;
   }

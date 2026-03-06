@@ -377,8 +377,8 @@ export class PulseApp extends LitElement {
       this.authError = "Username and password required";
       return;
     }
-    if (password.length < 4) {
-      this.authError = "Password must be at least 4 characters";
+    if (password.length < 8) {
+      this.authError = "Password must be at least 8 characters";
       return;
     }
 
@@ -435,7 +435,11 @@ export class PulseApp extends LitElement {
 
   private async handleLogout(): Promise<void> {
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      const token = localStorage.getItem("pulse-session");
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
     } catch { /* ignore */ }
     gateway.disconnect();
     gateway.clearSession();

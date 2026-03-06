@@ -1,7 +1,9 @@
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
 import { loadConfig, saveConfig } from "../config/store.js";
 import { syslog } from "./system-log.js";
 
+const scryptAsync = promisify(scrypt);
 const SCRYPT_KEYLEN = 64;
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
@@ -11,17 +13,18 @@ interface Session {
 }
 
 const sessions = new Map<string, Session>();
+let cleanupTimer: ReturnType<typeof setInterval> | null = null;
 
-export function hashPassword(password: string): string {
+export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16).toString("hex");
-  const hash = scryptSync(password, salt, SCRYPT_KEYLEN).toString("hex");
+  const hash = (await scryptAsync(password, salt, SCRYPT_KEYLEN) as Buffer).toString("hex");
   return `${salt}:${hash}`;
 }
 
-export function verifyPassword(password: string, stored: string): boolean {
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
   const [salt, hash] = stored.split(":");
   if (!salt || !hash) return false;
-  const derived = scryptSync(password, salt, SCRYPT_KEYLEN);
+  const derived = await scryptAsync(password, salt, SCRYPT_KEYLEN) as Buffer;
   const expected = Buffer.from(hash, "hex");
   if (derived.length !== expected.length) return false;
   return timingSafeEqual(derived, expected);
@@ -32,11 +35,11 @@ export function isSetupDone(): boolean {
   return !!(config.gateway.auth.username && config.gateway.auth.passwordHash);
 }
 
-export function createUser(username: string, password: string): boolean {
+export async function createUser(username: string, password: string): Promise<boolean> {
   if (isSetupDone()) return false;
   const config = loadConfig();
   config.gateway.auth.username = username;
-  config.gateway.auth.passwordHash = hashPassword(password);
+  config.gateway.auth.passwordHash = await hashPassword(password);
   // Clear the old token field
   config.gateway.auth.token = undefined;
   saveConfig(config);
@@ -44,11 +47,11 @@ export function createUser(username: string, password: string): boolean {
   return true;
 }
 
-export function login(username: string, password: string): string | null {
+export async function login(username: string, password: string): Promise<string | null> {
   const config = loadConfig();
   if (!config.gateway.auth.username || !config.gateway.auth.passwordHash) return null;
   if (config.gateway.auth.username !== username) return null;
-  if (!verifyPassword(password, config.gateway.auth.passwordHash)) return null;
+  if (!(await verifyPassword(password, config.gateway.auth.passwordHash))) return null;
 
   const token = randomBytes(32).toString("hex");
   sessions.set(token, { token, createdAt: Date.now() });
@@ -71,11 +74,24 @@ export function logout(token: string): void {
 }
 
 // Clean expired sessions periodically
-setInterval(() => {
-  const now = Date.now();
-  for (const [token, session] of sessions) {
-    if (now - session.createdAt > SESSION_TTL_MS) {
-      sessions.delete(token);
+export function startSessionCleanup(): void {
+  if (cleanupTimer) return;
+  cleanupTimer = setInterval(() => {
+    const now = Date.now();
+    for (const [token, session] of sessions) {
+      if (now - session.createdAt > SESSION_TTL_MS) {
+        sessions.delete(token);
+      }
     }
+  }, 60 * 60 * 1000); // every hour
+}
+
+export function stopSessionCleanup(): void {
+  if (cleanupTimer) {
+    clearInterval(cleanupTimer);
+    cleanupTimer = null;
   }
-}, 60 * 60 * 1000); // every hour
+}
+
+// Start cleanup on module load
+startSessionCleanup();
