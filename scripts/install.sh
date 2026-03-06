@@ -40,6 +40,13 @@ if [[ ! -x "$BUN" ]]; then
   exit 1
 fi
 
+CLAUDE="$(command -v claude 2>/dev/null)"
+if [[ -z "$CLAUDE" ]]; then
+  red "claude not found. Install it: https://docs.anthropic.com/en/docs/claude-code"
+  exit 1
+fi
+CLAUDE_DIR="$(dirname "$CLAUDE")"
+
 if [[ ! -f "$PROJECT_DIR/package.json" ]]; then
   red "Run this script from the project root: ./scripts/install.sh"
   exit 1
@@ -101,7 +108,7 @@ ExecStart=$BUN run $DEPLOY_DIR/dist/cli.js start --port $PORT --host $HOST
 Restart=on-failure
 RestartSec=5
 Environment=NODE_ENV=production
-Environment=PATH=$HOME/.local/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=$CLAUDE_DIR:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin
 
 [Install]
 WantedBy=default.target
