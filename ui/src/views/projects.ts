@@ -38,75 +38,78 @@ export class PulseProjects extends LitElement {
 
   static styles = css`
     :host { display: block; }
-    h2 { font-size: 18px; font-weight: 700; margin-bottom: 20px; }
-    h3 { font-size: 14px; font-weight: 600; margin: 16px 0 8px; color: var(--accent-light); }
+    h2 { font-family: var(--font-display); font-size: 20px; font-weight: 700; letter-spacing: -0.03em; margin-bottom: 20px; }
+    h3 { font-family: var(--font-display); font-size: 15px; font-weight: 600; letter-spacing: -0.02em; margin: 16px 0 8px; color: var(--text); }
 
     .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
 
     button {
-      font-family: inherit; font-size: 11px; padding: 6px 14px;
-      border-radius: var(--radius); border: 1px solid var(--border);
+      font-family: var(--font-body); font-size: 11px; padding: 6px 14px;
+      border-radius: var(--radius-xs); border: 1px solid var(--border);
       background: var(--bg-card); color: var(--text); cursor: pointer;
+      transition: all var(--transition);
     }
     button:hover { border-color: var(--accent); }
-    button.primary { background: var(--accent); border-color: var(--accent); color: white; }
-    button.primary:hover { background: var(--accent-light); }
+    button.primary { background: var(--accent); border-color: var(--accent); color: white; font-weight: 500; }
+    button.primary:hover { background: var(--accent-hover); }
     button.danger { border-color: var(--red); color: var(--red); }
+    button.danger:hover { background: var(--red-subtle); }
     button.small { font-size: 10px; padding: 3px 8px; }
 
     .form {
       background: var(--bg-card); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 16px; margin-bottom: 16px;
+      border-radius: var(--radius); box-shadow: var(--shadow-sm); padding: 16px; margin-bottom: 16px;
     }
     .form-row { display: flex; gap: 12px; margin-bottom: 10px; align-items: center; }
     .form-row label { font-size: 11px; color: var(--text-dim); min-width: 90px; }
     input, select, textarea {
-      font-family: inherit; font-size: 12px; padding: 6px 10px;
-      background: var(--bg); border: 1px solid var(--border); border-radius: 4px;
+      font-family: var(--font-body); font-size: 12px; padding: 6px 10px;
+      background: var(--bg-inset); border: 1px solid var(--border); border-radius: var(--radius-xs);
       color: var(--text); flex: 1;
     }
-    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+    input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+    select:focus, textarea:focus { outline: none; border-color: var(--accent); }
 
     .project-grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px;
     }
 
     .project-card {
       background: var(--bg-card); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 16px; cursor: pointer;
-      transition: border-color 0.15s;
+      border-radius: var(--radius); box-shadow: var(--shadow-sm); padding: 20px; cursor: pointer;
+      transition: all var(--transition);
     }
-    .project-card:hover { border-color: var(--accent); }
-    .project-card.selected { border-color: var(--accent-light); background: var(--bg-hover); }
+    .project-card:hover { border-color: var(--accent); box-shadow: var(--shadow); transform: translateY(-1px); }
+    .project-card.selected { border-color: var(--accent); background: var(--accent-subtle); }
 
     .project-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-    .project-name { font-size: 14px; font-weight: 600; }
+    .project-name { font-family: var(--font-display); font-size: 15px; font-weight: 600; }
 
     .github-link {
-      font-size: 10px; color: var(--accent-light);
+      font-size: 10px; color: var(--accent);
       text-decoration: none; display: flex; align-items: center; gap: 4px;
     }
 
     .agent-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
     .agent-tag {
-      font-size: 10px; padding: 3px 8px; border-radius: 10px;
-      border: 1px solid var(--border); color: var(--text-dim);
+      font-family: var(--font-body); font-size: 10px; padding: 3px 8px; border-radius: 20px;
+      border: 1px solid var(--border); background: var(--bg-inset); color: var(--text-dim);
       display: flex; align-items: center; gap: 4px;
     }
     .agent-tag .source-badge {
-      font-size: 8px; padding: 1px 4px; border-radius: 3px;
+      font-size: 8px; padding: 1px 4px; border-radius: 20px;
       background: var(--accent); color: white;
     }
     .agent-tag .status-dot {
       width: 6px; height: 6px; border-radius: 50%;
     }
-    .dot-idle { background: var(--green); }
-    .dot-running { background: var(--yellow); }
-    .dot-error { background: var(--red); }
+    .dot-idle { background: var(--green); box-shadow: 0 0 8px var(--green-subtle); }
+    .dot-running { background: var(--yellow); box-shadow: 0 0 8px var(--yellow-subtle); }
+    .dot-error { background: var(--red); box-shadow: 0 0 8px var(--red-subtle); }
 
     .detail-panel {
       background: var(--bg-card); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 16px; margin-top: 16px;
+      border-radius: var(--radius); box-shadow: var(--shadow-sm); padding: 20px; margin-top: 16px;
     }
 
     .add-agent-row { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
@@ -115,16 +118,16 @@ export class PulseProjects extends LitElement {
     .stat-row span { color: var(--text); }
 
     .linear-config {
-      background: var(--bg); border: 1px solid var(--border);
-      border-radius: 4px; padding: 12px; margin-top: 8px;
+      background: var(--bg-inset); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 12px; margin-top: 8px;
     }
     .linear-config .badge {
       font-size: 10px; padding: 2px 6px; border-radius: 4px;
     }
-    .badge-on { background: rgba(0,210,160,0.15); color: var(--green); }
-    .badge-off { background: rgba(136,136,153,0.15); color: var(--text-dim); }
+    .badge-on { background: var(--green-subtle); color: var(--green); }
+    .badge-off { background: var(--bg-inset); color: var(--text-muted); }
 
-    .empty { text-align: center; padding: 40px; color: var(--text-dim); font-size: 12px; }
+    .empty { font-family: var(--font-body); text-align: center; padding: 60px; color: var(--text-dim); font-size: 13px; }
   `;
 
   connectedCallback(): void {

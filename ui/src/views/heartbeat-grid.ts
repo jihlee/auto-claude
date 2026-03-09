@@ -57,9 +57,20 @@ export class PulseHeartbeatGrid extends LitElement {
   static styles = css`
     :host { display: block; }
 
-    h2 { font-size: 18px; font-weight: 700; margin-bottom: 6px; }
+    h2 {
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      margin-bottom: 6px;
+    }
 
-    .subtitle { font-size: 11px; color: var(--text-dim); margin-bottom: 16px; }
+    .subtitle {
+      font-family: var(--font-body);
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-bottom: 16px;
+    }
 
     .toolbar {
       display: flex; justify-content: space-between; align-items: center;
@@ -70,11 +81,12 @@ export class PulseHeartbeatGrid extends LitElement {
       display: flex; gap: 4px; align-items: center;
     }
     .range-btn {
-      font-family: inherit; font-size: 10px; padding: 4px 10px;
-      border-radius: 4px; border: 1px solid var(--border);
-      background: var(--bg-card); color: var(--text-dim); cursor: pointer;
+      font-family: var(--font-body); font-size: 10px; padding: 4px 10px;
+      border-radius: var(--radius-xs); border: 1px solid var(--border);
+      background: var(--bg-card); color: var(--text-muted); cursor: pointer;
+      transition: all var(--transition);
     }
-    .range-btn:hover { border-color: var(--accent); }
+    .range-btn:hover { border-color: var(--accent); color: var(--text); }
     .range-btn.active { background: var(--accent); color: white; border-color: var(--accent); }
 
     .grid-container {
@@ -82,7 +94,8 @@ export class PulseHeartbeatGrid extends LitElement {
       background: var(--bg-card);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 16px;
+      padding: 20px;
+      box-shadow: var(--shadow-sm);
     }
 
     .grid {
@@ -97,7 +110,7 @@ export class PulseHeartbeatGrid extends LitElement {
 
     .grid-header-cell {
       font-size: 9px;
-      color: var(--text-dim);
+      color: var(--text-muted);
       text-align: center;
       padding: 4px 2px;
       white-space: nowrap;
@@ -114,14 +127,15 @@ export class PulseHeartbeatGrid extends LitElement {
     }
 
     .agent-label {
-      font-size: 11px;
+      font-family: var(--font-body);
+      font-size: 12px;
       font-weight: 600;
       padding: 6px 12px 6px 0;
       white-space: nowrap;
       display: flex;
       align-items: center;
       gap: 6px;
-      border-bottom: 1px solid var(--border);
+      border-bottom: 1px solid var(--border-subtle);
       min-width: 140px;
     }
 
@@ -133,31 +147,31 @@ export class PulseHeartbeatGrid extends LitElement {
     }
 
     .agent-label .meta {
-      font-size: 9px;
-      color: var(--text-dim);
+      font-size: 10px;
+      color: var(--text-muted);
       font-weight: 400;
     }
 
     .cell {
-      width: 20px;
-      height: 20px;
+      width: 22px;
+      height: 22px;
       margin: 2px;
-      border-radius: 3px;
+      border-radius: 4px;
       cursor: pointer;
       transition: all 0.1s;
       border: 1px solid transparent;
     }
 
     .cell:hover {
-      transform: scale(1.3);
-      border-color: white;
+      transform: scale(1.25);
+      box-shadow: 0 0 8px currentColor;
       z-index: 1;
       position: relative;
     }
 
     .cell.selected {
       border-color: var(--accent);
-      transform: scale(1.3);
+      transform: scale(1.25);
       box-shadow: 0 0 6px var(--accent);
     }
 
@@ -175,7 +189,7 @@ export class PulseHeartbeatGrid extends LitElement {
     .cell-row {
       display: flex;
       align-items: center;
-      border-bottom: 1px solid var(--border);
+      border-bottom: 1px solid var(--border-subtle);
       padding: 2px 0;
     }
 
@@ -200,27 +214,29 @@ export class PulseHeartbeatGrid extends LitElement {
       bottom: 100%;
       left: 50%;
       transform: translateX(-50%);
-      background: var(--bg-card);
+      background: var(--bg-card-elevated);
       border: 1px solid var(--border);
-      border-radius: 4px;
-      padding: 6px 8px;
+      border-radius: var(--radius-sm);
+      padding: 8px 12px;
+      font-family: var(--font-body);
       font-size: 10px;
       white-space: nowrap;
       z-index: 10;
       pointer-events: none;
-      box-shadow: var(--shadow);
+      box-shadow: var(--shadow-md);
     }
 
     .tooltip .tt-status { font-weight: 600; }
-    .tooltip .tt-time { color: var(--text-dim); }
+    .tooltip .tt-time { color: var(--text-muted); }
 
     /* Legend */
     .legend {
       display: flex;
       gap: 16px;
       margin-top: 12px;
+      font-family: var(--font-body);
       font-size: 10px;
-      color: var(--text-dim);
+      color: var(--text-muted);
     }
 
     .legend-item {
@@ -232,7 +248,7 @@ export class PulseHeartbeatGrid extends LitElement {
     .legend-swatch {
       width: 12px;
       height: 12px;
-      border-radius: 2px;
+      border-radius: 3px;
     }
 
     /* Detail panel */
@@ -240,12 +256,16 @@ export class PulseHeartbeatGrid extends LitElement {
       background: var(--bg-card);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 16px;
+      padding: 20px;
       margin-top: 16px;
+      box-shadow: var(--shadow-sm);
     }
 
     .detail-panel h3 {
-      font-size: 13px;
+      font-family: var(--font-display);
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
       margin-bottom: 10px;
     }
 
@@ -253,22 +273,23 @@ export class PulseHeartbeatGrid extends LitElement {
       display: flex;
       gap: 16px;
       font-size: 11px;
-      color: var(--text-dim);
+      color: var(--text-muted);
       margin-bottom: 10px;
     }
     .detail-meta span { color: var(--text); }
 
     .detail-content {
+      font-family: var(--font-mono);
       font-size: 11px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 4px;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-xs);
       padding: 10px;
       white-space: pre-wrap;
       max-height: 200px;
       overflow-y: auto;
       word-break: break-word;
-      color: var(--text-dim);
+      color: var(--text-muted);
     }
 
     /* Timeline bar */
@@ -284,11 +305,15 @@ export class PulseHeartbeatGrid extends LitElement {
       min-width: 2px;
     }
 
-    .loading { text-align: center; padding: 40px; color: var(--text-dim); }
-    .empty { text-align: center; padding: 40px; color: var(--text-dim); font-size: 12px; }
+    .loading { text-align: center; padding: 40px; color: var(--text-muted); font-family: var(--font-body); }
+    .empty { text-align: center; padding: 40px; color: var(--text-muted); font-family: var(--font-body); font-size: 12px; }
 
-    button { font-family: inherit; font-size: 11px; padding: 4px 10px; border-radius: 4px;
-      border: 1px solid var(--border); background: var(--bg-card); color: var(--text); cursor: pointer; }
+    button {
+      font-family: var(--font-body); font-size: 11px; padding: 4px 10px;
+      border-radius: var(--radius-xs); border: 1px solid var(--border);
+      background: var(--bg-card); color: var(--text); cursor: pointer;
+      transition: all var(--transition);
+    }
     button:hover { border-color: var(--accent); }
   `;
 

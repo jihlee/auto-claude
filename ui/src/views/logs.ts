@@ -43,8 +43,10 @@ export class PulseLogs extends LitElement {
     :host { display: block; }
 
     h2 {
-      font-size: 18px;
+      font-family: var(--font-display);
+      font-size: 20px;
       font-weight: 700;
+      letter-spacing: -0.03em;
       margin-bottom: 20px;
     }
 
@@ -84,14 +86,17 @@ export class PulseLogs extends LitElement {
     }
 
     select, input {
-      font-family: inherit;
+      font-family: var(--font-body);
       font-size: 12px;
       padding: 6px 10px;
-      background: var(--bg-card);
+      background: var(--bg-inset);
       border: 1px solid var(--border);
-      border-radius: 4px;
+      border-radius: var(--radius-xs);
       color: var(--text);
     }
+
+    input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+    select:focus { outline: none; border-color: var(--accent); }
 
     .log-list {
       display: flex;
@@ -103,36 +108,40 @@ export class PulseLogs extends LitElement {
       display: grid;
       grid-template-columns: 80px 70px 100px 1fr 80px;
       gap: 8px;
-      padding: 8px 12px;
+      padding: 10px 14px;
       background: var(--bg-card);
       border: 1px solid var(--border);
-      border-radius: 4px;
-      font-size: 11px;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-body);
+      font-size: 12px;
       cursor: pointer;
-      transition: border-color 0.15s;
+      box-shadow: var(--shadow-sm);
+      transition: all var(--transition);
       align-items: center;
     }
 
     .log-entry:hover {
       border-color: var(--accent);
+      box-shadow: var(--shadow);
     }
 
     .log-entry.selected {
-      border-color: var(--accent-light);
-      background: var(--bg-hover);
+      border-color: var(--accent);
+      background: var(--accent-subtle);
     }
 
     .type-badge {
+      font-family: var(--font-body);
       font-size: 10px;
       padding: 2px 6px;
-      border-radius: 4px;
+      border-radius: 20px;
       text-align: center;
       font-weight: 600;
     }
 
-    .type-task { background: rgba(79,195,247,0.15); color: var(--blue); }
-    .type-heartbeat { background: rgba(0,210,160,0.15); color: var(--green); }
-    .type-heartbeat.ok { background: rgba(136,136,153,0.15); color: var(--text-dim); }
+    .type-task { background: var(--blue-subtle); color: var(--blue); }
+    .type-heartbeat { background: var(--green-subtle); color: var(--green); }
+    .type-heartbeat.ok { background: var(--bg-inset); color: var(--text-muted); }
 
     .prompt-preview {
       color: var(--text-dim);
@@ -152,12 +161,14 @@ export class PulseLogs extends LitElement {
       background: var(--bg-card);
       border: 1px solid var(--border);
       border-radius: var(--radius);
+      box-shadow: var(--shadow-sm);
       padding: 16px;
       margin-top: 16px;
     }
 
     .detail-panel h3 {
-      font-size: 13px;
+      font-family: var(--font-display);
+      font-size: 14px;
       margin-bottom: 12px;
     }
 
@@ -166,18 +177,21 @@ export class PulseLogs extends LitElement {
     }
 
     .detail-label {
+      font-family: var(--font-body);
       font-size: 10px;
+      font-weight: 600;
       color: var(--text-dim);
       text-transform: uppercase;
-      letter-spacing: 1px;
+      letter-spacing: 0.06em;
       margin-bottom: 4px;
     }
 
     .detail-content {
+      font-family: var(--font-mono);
       font-size: 11px;
-      background: var(--bg);
+      background: var(--bg-inset);
       border: 1px solid var(--border);
-      border-radius: 4px;
+      border-radius: var(--radius-sm);
       padding: 10px;
       white-space: pre-wrap;
       max-height: 300px;
@@ -186,6 +200,7 @@ export class PulseLogs extends LitElement {
     }
 
     .meta-row {
+      font-family: var(--font-body);
       display: flex;
       gap: 16px;
       font-size: 11px;
@@ -197,17 +212,18 @@ export class PulseLogs extends LitElement {
     .meta-row span { color: var(--text); }
 
     .empty {
+      font-family: var(--font-body);
       text-align: center;
-      padding: 40px;
+      padding: 60px;
       color: var(--text-dim);
-      font-size: 12px;
+      font-size: 13px;
     }
 
     button {
-      font-family: inherit;
+      font-family: var(--font-body);
       font-size: 11px;
       padding: 4px 10px;
-      border-radius: 4px;
+      border-radius: var(--radius-xs);
       border: 1px solid var(--border);
       background: var(--bg-card);
       color: var(--text);

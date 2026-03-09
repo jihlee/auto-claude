@@ -31,8 +31,10 @@ export class PulseAgents extends LitElement {
     :host { display: block; }
 
     h2 {
-      font-size: 18px;
+      font-family: var(--font-display);
+      font-size: 20px;
       font-weight: 700;
+      letter-spacing: -0.03em;
       margin-bottom: 20px;
     }
 
@@ -44,27 +46,28 @@ export class PulseAgents extends LitElement {
     }
 
     button {
-      font-family: inherit;
+      font-family: var(--font-body);
       font-size: 11px;
       padding: 6px 14px;
-      border-radius: var(--radius);
+      border-radius: var(--radius-xs);
       border: 1px solid var(--border);
       background: var(--bg-card);
       color: var(--text);
       cursor: pointer;
-      transition: all 0.15s;
+      transition: all var(--transition);
     }
 
     button:hover { border-color: var(--accent); }
-    button.primary { background: var(--accent); border-color: var(--accent); color: white; }
-    button.primary:hover { background: var(--accent-light); }
+    button.primary { background: var(--accent); border-color: var(--accent); color: white; font-weight: 500; }
+    button.primary:hover { background: var(--accent-hover); }
     button.danger { border-color: var(--red); color: var(--red); }
-    button.danger:hover { background: rgba(255,82,82,0.1); }
+    button.danger:hover { background: var(--red-subtle); }
 
     .form {
       background: var(--bg-card);
       border: 1px solid var(--border);
       border-radius: var(--radius);
+      box-shadow: var(--shadow-sm);
       padding: 16px;
       margin-bottom: 16px;
     }
@@ -83,40 +86,49 @@ export class PulseAgents extends LitElement {
     }
 
     input, select {
-      font-family: inherit;
+      font-family: var(--font-body);
       font-size: 12px;
       padding: 6px 10px;
-      background: var(--bg);
+      background: var(--bg-inset);
       border: 1px solid var(--border);
-      border-radius: 4px;
+      border-radius: var(--radius-xs);
       color: var(--text);
       flex: 1;
+      transition: border-color var(--transition);
     }
 
     input:focus, select:focus {
       outline: none;
       border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-glow);
     }
 
     table {
       width: 100%;
       border-collapse: collapse;
+      background: var(--bg-card);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
     }
 
     th {
-      font-size: 10px;
+      font-family: var(--font-body);
+      font-size: 11px;
+      font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 1px;
+      letter-spacing: 0.04em;
       color: var(--text-dim);
       text-align: left;
-      padding: 8px 12px;
-      border-bottom: 1px solid var(--border);
+      padding: 10px 16px;
+      background: var(--bg-inset);
     }
 
     td {
-      font-size: 12px;
-      padding: 10px 12px;
-      border-bottom: 1px solid var(--border);
+      font-family: var(--font-body);
+      font-size: 13px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border-subtle);
       vertical-align: middle;
     }
 
@@ -130,19 +142,22 @@ export class PulseAgents extends LitElement {
       height: 8px;
       border-radius: 50%;
       margin-right: 6px;
+      box-shadow: 0 0 6px currentColor;
     }
 
     .dot-idle { background: var(--green); }
     .dot-running { background: var(--yellow); }
-    .dot-heartbeat { background: var(--accent-light); }
+    .dot-heartbeat { background: var(--accent); }
     .dot-error { background: var(--red); }
 
     .source-badge {
-      font-size: 9px;
-      padding: 1px 5px;
-      border-radius: 3px;
-      background: var(--accent);
-      color: white;
+      font-size: 10px;
+      padding: 2px 8px;
+      border-radius: 20px;
+      background: var(--accent-subtle);
+      color: var(--accent);
+      font-weight: 600;
+      border: 1px solid var(--accent);
       margin-left: 4px;
     }
 
@@ -154,40 +169,49 @@ export class PulseAgents extends LitElement {
     .actions button {
       padding: 4px 8px;
       font-size: 10px;
+      border-radius: var(--radius-xs);
     }
 
     .run-panel {
       background: var(--bg-card);
       border: 1px solid var(--border);
       border-radius: var(--radius);
+      box-shadow: var(--shadow-sm);
       padding: 16px;
       margin-top: 16px;
     }
 
     .run-panel h3 {
-      font-size: 13px;
+      font-family: var(--font-display);
+      font-size: 14px;
+      font-weight: 600;
       margin-bottom: 10px;
     }
 
     textarea {
-      font-family: inherit;
+      font-family: var(--font-mono);
       font-size: 12px;
       width: 100%;
       min-height: 60px;
-      background: var(--bg);
+      background: var(--bg-inset);
       border: 1px solid var(--border);
-      border-radius: 4px;
+      border-radius: var(--radius-sm);
       color: var(--text);
       padding: 8px;
       resize: vertical;
     }
 
-    textarea:focus { outline: none; border-color: var(--accent); }
+    textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
 
     .output {
-      background: var(--bg);
+      font-family: var(--font-mono);
+      background: var(--bg-inset);
       border: 1px solid var(--border);
-      border-radius: 4px;
+      border-radius: var(--radius-sm);
       padding: 12px;
       margin-top: 10px;
       font-size: 11px;
@@ -198,10 +222,11 @@ export class PulseAgents extends LitElement {
     }
 
     .empty {
+      font-family: var(--font-body);
+      font-size: 13px;
       text-align: center;
-      padding: 40px;
+      padding: 60px;
       color: var(--text-dim);
-      font-size: 12px;
     }
   `;
 

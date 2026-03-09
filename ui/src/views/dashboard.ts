@@ -44,60 +44,105 @@ export class PulseDashboard extends LitElement {
     :host { display: block; }
 
     h2 {
-      font-size: 18px;
+      font-family: var(--font-display);
+      font-size: 20px;
       font-weight: 700;
-      margin-bottom: 20px;
+      letter-spacing: -0.03em;
+      margin-bottom: 24px;
       color: var(--text);
     }
 
     .stats {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-      gap: 12px;
-      margin-bottom: 24px;
+      gap: 16px;
+      margin-bottom: 28px;
     }
 
     .stat-card {
       background: var(--bg-card);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 16px;
+      padding: 20px;
+      box-shadow: var(--shadow-sm);
+      position: relative;
+      overflow: hidden;
+      transition: all var(--transition);
+    }
+
+    .stat-card::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: var(--accent);
+      opacity: 0;
+      transition: opacity var(--transition);
+    }
+
+    .stat-card:hover::before { opacity: 1; }
+
+    .stat-card:hover {
+      border-color: var(--accent);
+      box-shadow: var(--shadow);
+      transform: translateY(-1px);
     }
 
     .stat-label {
-      font-size: 10px;
-      color: var(--text-dim);
+      font-family: var(--font-body);
+      font-size: 11px;
+      color: var(--text-muted);
       text-transform: uppercase;
-      letter-spacing: 1px;
+      letter-spacing: 0.06em;
+      font-weight: 500;
     }
 
     .stat-value {
-      font-size: 24px;
+      font-family: var(--font-display);
+      font-size: 28px;
       font-weight: 700;
-      margin-top: 4px;
+      margin-top: 6px;
+      letter-spacing: -0.02em;
     }
 
     .stat-value.green { color: var(--green); }
     .stat-value.yellow { color: var(--yellow); }
     .stat-value.blue { color: var(--blue); }
-    .stat-value.accent { color: var(--accent-light); }
+    .stat-value.accent { color: var(--accent); }
 
     .agent-grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-      gap: 12px;
+      gap: 16px;
     }
 
     .agent-card {
       background: var(--bg-card);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 16px;
-      transition: border-color 0.15s;
+      padding: 20px;
+      box-shadow: var(--shadow-sm);
+      transition: all var(--transition);
+      animation: cardEnter 0.3s ease-out backwards;
+    }
+
+    .agent-card:nth-child(1) { animation-delay: 0s; }
+    .agent-card:nth-child(2) { animation-delay: 0.05s; }
+    .agent-card:nth-child(3) { animation-delay: 0.1s; }
+    .agent-card:nth-child(4) { animation-delay: 0.15s; }
+    .agent-card:nth-child(5) { animation-delay: 0.2s; }
+    .agent-card:nth-child(6) { animation-delay: 0.25s; }
+
+    @keyframes cardEnter {
+      from { opacity: 0; transform: translateY(8px); }
     }
 
     .agent-card:hover {
       border-color: var(--accent);
+      box-shadow: var(--shadow);
+      transform: translateY(-1px);
     }
 
     .agent-header {
@@ -108,55 +153,60 @@ export class PulseDashboard extends LitElement {
     }
 
     .agent-name {
-      font-size: 13px;
+      font-family: var(--font-display);
+      font-size: 14px;
       font-weight: 600;
     }
 
     .source-badge {
-      font-size: 9px;
-      padding: 2px 5px;
-      border-radius: 3px;
-      background: var(--accent);
-      color: white;
+      font-size: 10px;
+      padding: 2px 8px;
+      border-radius: 20px;
+      background: var(--accent-subtle);
+      color: var(--accent);
+      border: 1px solid var(--accent);
       margin-left: 6px;
+      font-weight: 600;
+      letter-spacing: 0;
     }
 
     .status-badge {
       font-size: 10px;
       padding: 2px 8px;
-      border-radius: 10px;
+      border-radius: 20px;
       font-weight: 600;
       text-transform: uppercase;
     }
 
-    .status-idle { background: rgba(0,210,160,0.15); color: var(--green); }
-    .status-running { background: rgba(255,192,72,0.15); color: var(--yellow); }
-    .status-heartbeat { background: rgba(108,92,231,0.15); color: var(--accent-light); }
-    .status-error { background: rgba(255,82,82,0.15); color: var(--red); }
-    .status-disabled { background: rgba(136,136,153,0.15); color: var(--text-dim); }
+    .status-idle { background: var(--green-subtle); color: var(--green); }
+    .status-running { background: var(--yellow-subtle); color: var(--yellow); }
+    .status-heartbeat { background: var(--accent-subtle); color: var(--accent); }
+    .status-error { background: var(--red-subtle); color: var(--red); }
+    .status-disabled { background: var(--bg-inset); color: var(--text-muted); }
 
     .agent-meta {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 6px;
-      font-size: 11px;
+      gap: 8px;
+      font-size: 12px;
     }
 
     .meta-item {
-      color: var(--text-dim);
+      color: var(--text-muted);
     }
 
     .meta-item span {
-      color: var(--text);
+      color: var(--text-secondary);
+      font-weight: 500;
     }
 
     .heartbeat-indicator {
       display: flex;
       align-items: center;
       gap: 6px;
-      margin-top: 10px;
+      margin-top: 12px;
       font-size: 11px;
-      color: var(--text-dim);
+      color: var(--text-muted);
     }
 
     .pulse-dot {
@@ -164,10 +214,15 @@ export class PulseDashboard extends LitElement {
       height: 8px;
       border-radius: 50%;
       background: var(--green);
+      box-shadow: 0 0 8px var(--green-subtle);
       animation: pulse 2s ease-in-out infinite;
     }
 
-    .pulse-dot.off { background: var(--text-dim); animation: none; }
+    .pulse-dot.off {
+      background: var(--text-muted);
+      box-shadow: none;
+      animation: none;
+    }
 
     @keyframes pulse {
       0%, 100% { opacity: 0.4; transform: scale(0.8); }
@@ -176,14 +231,16 @@ export class PulseDashboard extends LitElement {
 
     .empty-state {
       text-align: center;
-      padding: 40px;
-      color: var(--text-dim);
-      font-size: 12px;
+      padding: 60px;
+      color: var(--text-muted);
+      font-family: var(--font-body);
+      font-size: 13px;
     }
 
     .empty-state .big {
-      font-size: 32px;
-      margin-bottom: 8px;
+      font-size: 40px;
+      opacity: 0.3;
+      margin-bottom: 12px;
     }
 
     .error-msg {
@@ -196,7 +253,8 @@ export class PulseDashboard extends LitElement {
     .loading {
       text-align: center;
       padding: 40px;
-      color: var(--text-dim);
+      color: var(--text-muted);
+      font-family: var(--font-body);
     }
   `;
 

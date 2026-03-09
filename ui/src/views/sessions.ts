@@ -38,65 +38,67 @@ export class PulseSessions extends LitElement {
 
   static styles = css`
     :host { display: block; }
-    h2 { font-size: 18px; font-weight: 700; margin-bottom: 20px; }
-    h3 { font-size: 14px; font-weight: 600; margin: 16px 0 8px; color: var(--accent-light); }
+    h2 { font-family: var(--font-display); font-size: 20px; font-weight: 700; letter-spacing: -0.03em; margin-bottom: 20px; }
+    h3 { font-family: var(--font-display); font-size: 15px; font-weight: 600; letter-spacing: -0.02em; color: var(--text); margin: 16px 0 8px; }
 
     .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
 
     button {
-      font-family: inherit; font-size: 11px; padding: 6px 14px;
-      border-radius: var(--radius); border: 1px solid var(--border);
+      font-family: var(--font-body); font-size: 11px; padding: 6px 14px;
+      border-radius: var(--radius-xs); border: 1px solid var(--border);
       background: var(--bg-card); color: var(--text); cursor: pointer;
+      transition: all var(--transition);
     }
     button:hover { border-color: var(--accent); }
-    button.primary { background: var(--accent); border-color: var(--accent); color: white; }
-    button.primary:hover { background: var(--accent-light); }
+    button.primary { background: var(--accent); border-color: var(--accent); color: white; font-weight: 500; }
+    button.primary:hover { background: var(--accent-hover); }
     button.primary:disabled { opacity: 0.5; cursor: not-allowed; }
     button.danger { border-color: var(--red); color: var(--red); }
-    button.danger:hover { background: rgba(255,82,82,0.1); }
+    button.danger:hover { background: var(--red-subtle); }
     button.small { font-size: 10px; padding: 3px 8px; }
 
     .form {
       background: var(--bg-card); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 16px; margin-bottom: 16px;
+      border-radius: var(--radius); box-shadow: var(--shadow-sm); padding: 16px; margin-bottom: 16px;
     }
     .form-row { display: flex; gap: 12px; margin-bottom: 10px; align-items: center; }
     .form-row label { font-size: 11px; color: var(--text-dim); min-width: 90px; }
     input, select, textarea {
-      font-family: inherit; font-size: 12px; padding: 6px 10px;
-      background: var(--bg); border: 1px solid var(--border); border-radius: 4px;
+      font-family: var(--font-body); font-size: 12px; padding: 6px 10px;
+      background: var(--bg-inset); border: 1px solid var(--border); border-radius: var(--radius-xs);
       color: var(--text); flex: 1;
     }
-    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+    input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+    textarea:focus { outline: none; border-color: var(--accent); }
 
     .section { margin-bottom: 24px; }
 
     .session-grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px;
     }
 
     .session-card {
       background: var(--bg-card); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 16px;
-      transition: border-color 0.15s;
+      border-radius: var(--radius); box-shadow: var(--shadow-sm); padding: 20px;
+      transition: all var(--transition);
     }
-    .session-card:hover { border-color: var(--accent); }
+    .session-card:hover { border-color: var(--accent); box-shadow: var(--shadow); transform: translateY(-1px); }
 
     .session-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-    .session-name { font-size: 14px; font-weight: 600; }
+    .session-name { font-family: var(--font-display); font-size: 15px; font-weight: 600; }
 
     .session-dir {
-      font-size: 11px; color: var(--text-dim); font-family: monospace;
+      font-family: var(--font-mono); font-size: 11px; color: var(--text-dim);
       margin-bottom: 8px; word-break: break-all;
     }
 
-    .session-meta { display: flex; align-items: center; gap: 12px; font-size: 11px; color: var(--text-dim); }
+    .session-meta { font-family: var(--font-body); display: flex; align-items: center; gap: 12px; font-size: 11px; color: var(--text-dim); }
 
     .status-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
-    .dot-active { background: var(--green); }
-    .dot-starting { background: var(--yellow); animation: pulse 1.5s ease-in-out infinite; }
-    .dot-terminated { background: var(--text-dim); }
-    .dot-error { background: var(--red); }
+    .dot-active { background: var(--green); box-shadow: 0 0 8px var(--green-subtle); }
+    .dot-starting { background: var(--yellow); box-shadow: 0 0 8px var(--yellow-subtle); animation: pulse 1.5s ease-in-out infinite; }
+    .dot-terminated { background: var(--text-muted); }
+    .dot-error { background: var(--red); box-shadow: 0 0 8px var(--red-subtle); }
 
     @keyframes pulse {
       0%, 100% { opacity: 0.4; transform: scale(0.8); }
@@ -106,11 +108,11 @@ export class PulseSessions extends LitElement {
     .status-label { display: flex; align-items: center; gap: 4px; font-size: 11px; }
 
     .reason-badge {
-      font-size: 10px; padding: 2px 6px; border-radius: 4px;
+      font-size: 10px; padding: 2px 6px; border-radius: 20px; font-weight: 500;
     }
-    .reason-user { background: rgba(136,136,153,0.15); color: var(--text-dim); }
-    .reason-watchdog { background: rgba(255,192,72,0.15); color: var(--yellow); }
-    .reason-error { background: rgba(255,82,82,0.15); color: var(--red); }
+    .reason-user { background: var(--bg-inset); color: var(--text-muted); }
+    .reason-watchdog { background: var(--yellow-subtle); color: var(--yellow); }
+    .reason-error { background: var(--red-subtle); color: var(--red); }
 
     .error-msg {
       font-size: 10px; color: var(--red); margin-top: 6px;
@@ -130,7 +132,7 @@ export class PulseSessions extends LitElement {
 
     .terminated-card {
       background: var(--bg-card); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 12px; margin-bottom: 8px;
+      border-radius: var(--radius-sm); padding: 12px; margin-bottom: 8px;
     }
 
     .terminated-row {
@@ -151,8 +153,8 @@ export class PulseSessions extends LitElement {
     }
     .remote-url a:hover { text-decoration: underline; }
     .copy-btn {
-      font-size: 10px; padding: 2px 6px; border: 1px solid var(--border);
-      border-radius: 4px; background: var(--bg); color: var(--text-dim);
+      font-family: var(--font-body); font-size: 10px; padding: 2px 6px; border: 1px solid var(--border);
+      border-radius: var(--radius-xs); background: var(--bg-inset); color: var(--text-dim);
       cursor: pointer; flex-shrink: 0;
     }
     .copy-btn:hover { border-color: var(--accent); color: var(--text); }
@@ -168,17 +170,17 @@ export class PulseSessions extends LitElement {
       display: flex; align-items: center; gap: 6px;
     }
 
-    .empty { text-align: center; padding: 40px; color: var(--text-dim); font-size: 12px; }
+    .empty { font-family: var(--font-body); text-align: center; padding: 60px; color: var(--text-dim); font-size: 13px; }
     .no-path-msg { font-size: 11px; color: var(--text-dim); padding: 8px 0; }
     .session-name { cursor: pointer; }
     .session-name:hover { color: var(--accent); }
     .rename-input {
-      font-family: inherit; font-size: 14px; font-weight: 600;
-      padding: 2px 6px; background: var(--bg); border: 1px solid var(--accent);
-      border-radius: 4px; color: var(--text); width: 100%;
+      font-family: var(--font-display); font-size: 14px; font-weight: 600;
+      padding: 2px 6px; background: var(--bg-inset); border: 1px solid var(--accent);
+      border-radius: var(--radius-xs); color: var(--text); width: 100%;
       box-sizing: border-box;
     }
-    .rename-input:focus { outline: none; border-color: var(--accent-light); }
+    .rename-input:focus { outline: none; border-color: var(--accent); }
   `;
 
   @state() private terminatedExpanded = false;

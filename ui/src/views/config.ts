@@ -14,43 +14,50 @@ export class PulseConfig extends LitElement {
     :host { display: block; }
 
     h2 {
-      font-size: 18px;
+      font-family: var(--font-display);
+      font-size: 20px;
       font-weight: 700;
+      letter-spacing: -0.03em;
       margin-bottom: 20px;
     }
 
     h3 {
-      font-size: 14px;
+      font-family: var(--font-display);
+      font-size: 15px;
       font-weight: 600;
+      letter-spacing: -0.02em;
       margin: 20px 0 10px;
-      color: var(--accent-light);
+      color: var(--accent);
     }
 
     .card {
       background: var(--bg-card);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 16px;
+      box-shadow: var(--shadow-sm);
+      padding: 20px;
       margin-bottom: 16px;
     }
 
     .info-grid {
       display: grid;
       grid-template-columns: 140px 1fr;
-      gap: 6px;
-      font-size: 12px;
+      font-family: var(--font-body);
+      font-size: 13px;
+      gap: 8px;
     }
 
     .info-label {
-      color: var(--text-dim);
+      color: var(--text-muted);
+      font-weight: 500;
     }
 
     pre {
-      font-family: inherit;
-      font-size: 11px;
-      background: var(--bg);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      background: var(--bg-inset);
       border: 1px solid var(--border);
-      border-radius: 4px;
+      border-radius: var(--radius-sm);
       padding: 12px;
       overflow-x: auto;
       white-space: pre-wrap;
@@ -58,33 +65,34 @@ export class PulseConfig extends LitElement {
     }
 
     textarea {
-      font-family: inherit;
-      font-size: 11px;
+      font-family: var(--font-mono);
+      font-size: 12px;
       width: 100%;
       min-height: 300px;
-      background: var(--bg);
+      background: var(--bg-inset);
       border: 1px solid var(--border);
-      border-radius: 4px;
+      border-radius: var(--radius-sm);
       color: var(--text);
       padding: 12px;
       resize: vertical;
     }
 
-    textarea:focus { outline: none; border-color: var(--accent); }
+    textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
 
     button {
-      font-family: inherit;
+      font-family: var(--font-body);
       font-size: 11px;
       padding: 6px 14px;
-      border-radius: var(--radius);
+      border-radius: var(--radius-xs);
       border: 1px solid var(--border);
       background: var(--bg-card);
       color: var(--text);
       cursor: pointer;
+      transition: all var(--transition);
     }
 
     button:hover { border-color: var(--accent); }
-    button.primary { background: var(--accent); border-color: var(--accent); color: white; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: white; font-weight: 500; }
 
     .btn-group {
       display: flex;
@@ -95,16 +103,23 @@ export class PulseConfig extends LitElement {
     .methods-list {
       display: flex;
       flex-wrap: wrap;
-      gap: 6px;
+      gap: 8px;
     }
 
     .method-tag {
-      font-size: 10px;
-      padding: 3px 8px;
-      background: var(--bg);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 4px 10px;
+      background: var(--bg-inset);
       border: 1px solid var(--border);
-      border-radius: 4px;
+      border-radius: 20px;
       color: var(--text-dim);
+      transition: all var(--transition);
+    }
+
+    .method-tag:hover {
+      border-color: var(--accent);
+      color: var(--accent);
     }
   `;
 

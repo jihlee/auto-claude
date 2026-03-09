@@ -1,5 +1,7 @@
 import { LitElement, html, css } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { unsafeSVG } from "lit/directives/unsafe-svg.js";
+import { svg } from "lit";
 import { gateway } from "./gateway-client.js";
 import "./views/dashboard.js";
 import "./views/agents.js";
@@ -28,7 +30,7 @@ export class PulseApp extends LitElement {
     :host {
       display: flex;
       min-height: 100vh;
-      background: var(--bg);
+      background: var(--bg-root);
       color: var(--text);
     }
 
@@ -127,80 +129,127 @@ export class PulseApp extends LitElement {
     .mobile-header {
       display: none;
       position: fixed; top: 0; left: 0; right: 0; z-index: 101;
-      height: 48px;
-      background: var(--bg-card); border-bottom: 1px solid var(--border);
-      align-items: center; padding: 0 12px; gap: 10px;
+      height: 52px;
+      background: var(--bg-card);
+      border-bottom: 1px solid var(--border);
+      align-items: center; padding: 0 16px; gap: 12px;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
     }
     .hamburger {
-      background: none; border: none; color: var(--text); font-size: 22px;
-      cursor: pointer; padding: 4px 8px; line-height: 1;
+      background: none; border: none; color: var(--text); font-size: 20px;
+      cursor: pointer; padding: 6px 8px; line-height: 1;
+      border-radius: var(--radius-xs);
+      transition: background var(--transition);
     }
-    .mobile-header h1 { font-size: 13px; font-weight: 700; color: var(--accent-light); }
-    .mobile-header .status-dot { width: 6px; height: 6px; border-radius: 50%; margin-left: auto; }
+    .hamburger:hover { background: var(--bg-hover); }
+    .mobile-header .brand-text {
+      font-family: var(--font-display); font-size: 14px; font-weight: 700;
+      color: var(--text); letter-spacing: -0.02em;
+    }
+    .mobile-header .status-dot { width: 7px; height: 7px; border-radius: 50%; margin-left: auto; }
 
-    /* ── Overlay ── */
+    /* ---- Overlay ---- */
     .overlay {
       display: none; position: fixed; inset: 0; z-index: 199;
-      background: rgba(0,0,0,0.5);
+      background: rgba(0,0,0,0.6);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
     }
 
-    /* ── Sidebar ── */
+    /* ---- Sidebar ---- */
     .sidebar {
-      width: 220px;
+      width: 240px;
       background: var(--bg-card);
       border-right: 1px solid var(--border);
       display: flex;
       flex-direction: column;
       flex-shrink: 0;
+      transition: width var(--transition-slow);
+      position: relative;
+      z-index: 10;
     }
 
     .logo {
-      padding: 20px 16px;
-      border-bottom: 1px solid var(--border);
+      padding: 20px 20px 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
     }
 
-    .logo h1 {
-      font-size: 14px;
+    .logo-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-sm);
+      background: linear-gradient(135deg, var(--accent), var(--cyan, var(--accent)));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      box-shadow: 0 0 16px var(--accent-glow);
+    }
+
+    .logo-mark svg {
+      width: 18px;
+      height: 18px;
+    }
+
+    .logo-text {
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      min-width: 0;
+    }
+
+    .logo-text h1 {
+      font-family: var(--font-display);
+      font-size: 15px;
       font-weight: 700;
-      color: var(--accent-light);
-      letter-spacing: 0.5px;
+      color: var(--text);
+      letter-spacing: -0.03em;
+      line-height: 1.2;
     }
 
-    .logo .subtitle {
-      font-size: 10px;
-      color: var(--text-dim);
-      margin-top: 2px;
+    .logo-text .subtitle {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      font-weight: 400;
+      line-height: 1.3;
     }
 
     .nav {
       flex: 1;
-      padding: 8px;
+      padding: 4px 10px;
+      overflow-y: auto;
     }
 
     .nav-section {
-      font-size: 9px;
+      font-family: var(--font-body);
+      font-size: 10px;
+      font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 1.5px;
-      color: var(--text-dim);
-      padding: 12px 12px 4px;
-      opacity: 0.6;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      padding: 16px 10px 6px;
     }
 
     .nav-item {
       display: flex;
       align-items: center;
-      gap: 8px;
-      padding: 10px 12px;
-      border-radius: var(--radius);
+      gap: 10px;
+      padding: 9px 10px;
+      border-radius: var(--radius-sm);
       cursor: pointer;
-      font-size: 12px;
+      font-family: var(--font-body);
+      font-size: 13px;
+      font-weight: 450;
       color: var(--text-dim);
-      transition: all 0.15s;
+      transition: all var(--transition);
       border: none;
       background: none;
       width: 100%;
       text-align: left;
-      font-family: inherit;
+      position: relative;
     }
 
     .nav-item:hover {
@@ -209,32 +258,63 @@ export class PulseApp extends LitElement {
     }
 
     .nav-item.active {
+      background: var(--accent-subtle);
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    .nav-item.active::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 3px;
+      height: 18px;
+      border-radius: 0 2px 2px 0;
       background: var(--accent);
-      color: white;
     }
 
     .nav-item .icon {
-      font-size: 14px;
-      width: 20px;
-      text-align: center;
+      width: 18px;
+      height: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      opacity: 0.6;
+    }
+
+    .nav-item.active .icon { opacity: 1; }
+
+    .nav-item .icon svg {
+      width: 16px;
+      height: 16px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
 
     .sidebar-footer {
       border-top: 1px solid var(--border);
-      padding: 8px 12px;
+      padding: 10px 14px;
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 2px;
     }
 
     .theme-toggle {
-      display: flex; align-items: center; gap: 8px;
-      padding: 8px 4px; cursor: pointer;
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 6px; cursor: pointer;
       background: none; border: none; color: var(--text-dim);
-      font-family: inherit; font-size: 11px; width: 100%;
+      font-family: var(--font-body); font-size: 12px; width: 100%;
+      border-radius: var(--radius-xs);
+      transition: all var(--transition);
     }
-    .theme-toggle:hover { color: var(--text); }
-    .theme-toggle .icon { font-size: 14px; width: 20px; text-align: center; }
+    .theme-toggle:hover { color: var(--text); background: var(--bg-hover); }
+    .theme-toggle .icon { width: 18px; text-align: center; font-size: 14px; }
 
     .footer-row {
       display: flex;
@@ -243,23 +323,26 @@ export class PulseApp extends LitElement {
     }
 
     .status-bar {
-      padding: 6px 4px;
-      font-size: 10px;
-      color: var(--text-dim);
+      padding: 6px;
+      font-size: 11px;
+      color: var(--text-muted);
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
     }
 
     .status-dot {
-      width: 6px;
-      height: 6px;
+      width: 7px;
+      height: 7px;
       border-radius: 50%;
       background: var(--red);
+      transition: all var(--transition);
+      flex-shrink: 0;
     }
 
     .status-dot.connected {
       background: var(--green);
+      box-shadow: 0 0 8px var(--green-subtle);
     }
 
     .logout-btn {
@@ -276,23 +359,33 @@ export class PulseApp extends LitElement {
     .main {
       flex: 1;
       overflow-y: auto;
-      padding: 24px;
+      padding: 28px 32px;
+      min-width: 0;
     }
 
-    /* ── Mobile breakpoint ── */
+    /* ---- View transition ---- */
+    .view-container {
+      animation: viewFadeIn 0.2s ease-out;
+    }
+
+    @keyframes viewFadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ---- Mobile breakpoint ---- */
     @media (max-width: 768px) {
       .mobile-header { display: flex; }
 
       .sidebar {
         position: fixed; top: 0; left: 0; bottom: 0; z-index: 200;
         transform: translateX(-100%);
-        transition: transform 0.25s ease;
+        transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+        box-shadow: var(--shadow-lg);
       }
       .sidebar.open { transform: translateX(0); }
-
       .overlay.visible { display: block; }
-
-      .main { padding: 60px 12px 16px; }
+      .main { padding: 64px 16px 20px; }
     }
   `;
 
@@ -516,39 +609,54 @@ export class PulseApp extends LitElement {
     `;
   }
 
+  private navIcon(name: string) {
+    const paths: Record<string, string> = {
+      dashboard: 'M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9z M9 22V12h6v10',
+      grid: 'M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-7z M3 14h7v7H3z',
+      projects: 'M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z',
+      sessions: 'M2 3h20v14H2z M8 21h8 M12 17v4',
+      agents: 'M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M12 1v2 M12 21v2 M4.22 4.22l1.42 1.42 M18.36 18.36l1.42 1.42 M1 12h2 M21 12h2 M4.22 19.78l1.42-1.42 M18.36 5.64l1.42-1.42',
+      logs: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M16 13H8 M16 17H8 M10 9H8',
+      config: 'M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
+    };
+    return html`
+      <span class="icon">
+        <svg viewBox="0 0 24 24">
+          ${svg`<path d="${paths[name] ?? ""}"/>`}
+        </svg>
+      </span>
+    `;
+  }
+
   private renderNav() {
+    const navItems: { view: View; label: string; icon: string; section?: string }[] = [
+      { section: "Overview", view: "dashboard", label: "Dashboard", icon: "dashboard" },
+      { view: "heartbeat", label: "Activity Grid", icon: "grid" },
+      { section: "Workspace", view: "projects", label: "Projects", icon: "projects" },
+      { view: "sessions", label: "Claude Remote", icon: "sessions" },
+      { view: "agents", label: "Agents", icon: "agents" },
+      { section: "System", view: "logs", label: "Logs", icon: "logs" },
+      { view: "config", label: "Config", icon: "config" },
+    ];
+
     return html`
       <div class="logo">
-        <h1>CLAUDE PULSE</h1>
-        <div class="subtitle">Project-Centric Agent Orchestration</div>
+        <div class="logo-mark">
+          ${svg`<svg viewBox="0 0 24 24" fill="white"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>`}
+        </div>
+        <div class="logo-text">
+          <h1>Claude Pulse</h1>
+          <div class="subtitle">Agent Orchestration</div>
+        </div>
       </div>
       <nav class="nav">
-        <div class="nav-section">Overview</div>
-        <button class="nav-item ${this.currentView === "dashboard" ? "active" : ""}" @click=${() => this.navigate("dashboard")}>
-          <span class="icon">&#9672;</span> Dashboard
-        </button>
-        <button class="nav-item ${this.currentView === "heartbeat" ? "active" : ""}" @click=${() => this.navigate("heartbeat")}>
-          <span class="icon">&#9638;</span> Activity Grid
-        </button>
-
-        <div class="nav-section">Workspace</div>
-        <button class="nav-item ${this.currentView === "projects" ? "active" : ""}" @click=${() => this.navigate("projects")}>
-          <span class="icon">&#9744;</span> Projects
-        </button>
-        <button class="nav-item ${this.currentView === "sessions" ? "active" : ""}" @click=${() => this.navigate("sessions")}>
-          <span class="icon">&#9654;</span> Claude Remote
-        </button>
-        <button class="nav-item ${this.currentView === "agents" ? "active" : ""}" @click=${() => this.navigate("agents")}>
-          <span class="icon">&#9673;</span> Agents
-        </button>
-
-        <div class="nav-section">System</div>
-        <button class="nav-item ${this.currentView === "logs" ? "active" : ""}" @click=${() => this.navigate("logs")}>
-          <span class="icon">&#8801;</span> Logs
-        </button>
-        <button class="nav-item ${this.currentView === "config" ? "active" : ""}" @click=${() => this.navigate("config")}>
-          <span class="icon">&#9881;</span> Config
-        </button>
+        ${navItems.map((item) => html`
+          ${item.section ? html`<div class="nav-section">${item.section}</div>` : ""}
+          <button class="nav-item ${this.currentView === item.view ? "active" : ""}" @click=${() => this.navigate(item.view)}>
+            ${this.navIcon(item.icon)}
+            ${item.label}
+          </button>
+        `)}
       </nav>
       <div class="sidebar-footer">
         <button class="theme-toggle" @click=${() => this.toggleTheme()}>
@@ -574,13 +682,17 @@ export class PulseApp extends LitElement {
     const isConn = this.connected && this.online;
     return html`
       <div class="mobile-header">
-        <button class="hamburger" @click=${() => (this.sidebarOpen = !this.sidebarOpen)}>&#9776;</button>
-        <h1>CLAUDE PULSE</h1>
+        <button class="hamburger" @click=${() => (this.sidebarOpen = !this.sidebarOpen)}>
+          ${svg`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>`}
+        </button>
+        <span class="brand-text">Claude Pulse</span>
         <span class="status-dot ${isConn ? "connected" : ""}"></span>
       </div>
       <div class="overlay ${this.sidebarOpen ? "visible" : ""}" @click=${() => (this.sidebarOpen = false)}></div>
       <div class="sidebar ${this.sidebarOpen ? "open" : ""}">${this.renderNav()}</div>
-      <main class="main">${this.renderView()}</main>
+      <main class="main">
+        <div class="view-container">${this.renderView()}</div>
+      </main>
     `;
   }
 }
