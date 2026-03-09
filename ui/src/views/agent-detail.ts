@@ -744,19 +744,43 @@ export class PulseAgentDetail extends LitElement {
     this.running = true;
     this.runOutput = "Running...\n";
 
+    // Listen for streaming output and completion via events
+    const cleanups: Array<() => void> = [];
+
+    const onOutput = gateway.on("agent", (payload: any) => {
+      if (payload.agentId !== this.agentId) return;
+      if (payload.type === "agent:run:output") {
+        this.runOutput = payload.data?.buffer || this.runOutput;
+        this.requestUpdate();
+      } else if (payload.type === "agent:run:complete") {
+        const log = payload.data;
+        this.runOutput = log?.response || "(no output)";
+        if (log?.error) {
+          this.runOutput += `\n\nError: ${log.error}`;
+        }
+        this.running = false;
+        cleanups.forEach((fn) => fn());
+        this.fetchAgent();
+        this.requestUpdate();
+      } else if (payload.type === "agent:run:error") {
+        this.runOutput = `Error: ${payload.data?.error || "Unknown error"}`;
+        this.running = false;
+        cleanups.forEach((fn) => fn());
+        this.fetchAgent();
+        this.requestUpdate();
+      }
+    });
+    cleanups.push(onOutput);
+
     try {
-      const result = await gateway.request("agents.run", {
+      await gateway.request("agents.run", {
         agentId: this.agentId,
         prompt,
       });
-      this.runOutput = result.response || "(no output)";
-      if (result.error) {
-        this.runOutput += `\n\nError: ${result.error}`;
-      }
     } catch (err) {
       this.runOutput = `Error: ${err instanceof Error ? err.message : String(err)}`;
-    } finally {
       this.running = false;
+      cleanups.forEach((fn) => fn());
       this.fetchAgent();
     }
   }

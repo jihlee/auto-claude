@@ -3,6 +3,35 @@ import type { RunRecord } from "./types.js";
 import type { AgentConfig } from "../config/schema.js";
 import { paths } from "../config/paths.js";
 import { mkdirSync, existsSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+/**
+ * Resolve the full path to the `claude` CLI binary.
+ * Checks common install locations if `which` fails (e.g. in systemd services with limited PATH).
+ */
+function resolveClaudePath(): string {
+  try {
+    return execFileSync("which", ["claude"], { encoding: "utf-8" }).trim();
+  } catch {
+    // which failed, check common locations
+  }
+
+  const candidates = [
+    join(homedir(), ".local", "bin", "claude"),
+    join(homedir(), ".bun", "bin", "claude"),
+    "/usr/local/bin/claude",
+  ];
+
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+
+  return "claude";
+}
+
+const CLAUDE_BIN = resolveClaudePath();
 
 export interface CliRunOptions {
   agent: AgentConfig;
@@ -69,7 +98,7 @@ async function doRunClaudeCode(opts: CliRunOptions): Promise<CliRunResult> {
 
   const record = await supervisor.spawn({
     agentId: agent.id,
-    command: "claude",
+    command: CLAUDE_BIN,
     args,
     cwd: workspace,
     timeoutMs: agent.timeoutMs,

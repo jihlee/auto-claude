@@ -174,12 +174,19 @@ register("agents.remove", (req) => {
 
 // ── Agent Runs ──
 
-register("agents.run", async (req) => {
+register("agents.run", (req) => {
   const { agentId, prompt } = req.params as { agentId: string; prompt: string };
   if (!prompt?.trim()) throw { code: ErrorCodes.BAD_REQUEST, message: "Prompt is required" };
-  const log = await AgentManager.getInstance().runTask(agentId, prompt);
-  if (!log) throw { code: ErrorCodes.NOT_FOUND, message: "Agent not found or busy" };
-  return log;
+  const agent = AgentManager.getInstance().getAgent(agentId);
+  if (!agent) throw { code: ErrorCodes.NOT_FOUND, message: "Agent not found" };
+  if (agent.status === "running" || agent.status === "heartbeat") {
+    throw { code: ErrorCodes.BAD_REQUEST, message: "Agent is already running" };
+  }
+  // Fire-and-forget: run in background, progress streamed via events
+  AgentManager.getInstance().runTask(agentId, prompt).catch((err) => {
+    syslog.error("handler", `agents.run background error: ${agentId}`, err instanceof Error ? err.message : String(err));
+  });
+  return { started: true, agentId };
 });
 
 register("agents.abort", (req) => {
@@ -309,8 +316,11 @@ register("agents.cronJobs.trigger", async (req) => {
   const cronJob = (agent.config.cronJobs ?? []).find((cj) => cj.id === cronJobId);
   if (!cronJob) throw { code: ErrorCodes.NOT_FOUND, message: "Cron job not found" };
 
-  const log = await AgentManager.getInstance().runCronJob(agentId, cronJobId);
-  return log;
+  // Fire-and-forget: run in background, progress streamed via events
+  AgentManager.getInstance().runCronJob(agentId, cronJobId).catch((err) => {
+    syslog.error("handler", `cronJob.trigger background error: ${agentId}/${cronJobId}`, err instanceof Error ? err.message : String(err));
+  });
+  return { started: true, agentId, cronJobId };
 });
 
 // ── Logs ──
