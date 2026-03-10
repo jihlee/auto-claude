@@ -323,6 +323,9 @@ export class PulseHeartbeatGrid extends LitElement {
     this.pollTimer = setInterval(() => this.fetchData(), 5000);
     gateway.on("agent", () => this.fetchData());
     gateway.on("heartbeat", () => this.fetchData());
+    gateway.on("connection", (data: any) => {
+      if (data.connected) this.fetchData();
+    });
   }
 
   disconnectedCallback(): void {

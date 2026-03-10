@@ -2,6 +2,7 @@ import { ProcessSupervisor } from "./supervisor.js";
 import type { RunRecord } from "./types.js";
 import type { AgentConfig } from "../config/schema.js";
 import { paths } from "../config/paths.js";
+import { ProjectManager } from "../projects/manager.js";
 import { mkdirSync, existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
@@ -66,16 +67,31 @@ async function doRunClaudeCode(opts: CliRunOptions): Promise<CliRunResult> {
   const { agent, prompt, sessionId } = opts;
   const supervisor = ProcessSupervisor.getInstance();
 
-  // Ensure workspace exists
-  const workspace = agent.workspace ?? paths.agentWorkspace(agent.id);
-  mkdirSync(workspace, { recursive: true });
+  // Resolve working directory: prefer project path (for MCP/settings access), fall back to agent workspace
+  let cwd = agent.workspace ?? paths.agentWorkspace(agent.id);
+  if (agent.projectId) {
+    try {
+      const project = ProjectManager.getInstance().getProject(agent.projectId);
+      if (project?.localPath && existsSync(project.localPath)) {
+        cwd = project.localPath;
+      }
+    } catch {
+      // ProjectManager not ready yet, use default
+    }
+  }
+  mkdirSync(cwd, { recursive: true });
 
-  // Build args
+  // Build args — always skip permissions since we run headless as a daemon
+  // Use text output format so we get streaming/partial output even if process is killed
+  // Skip skills and session persistence for fast headless startup
   const args: string[] = [
     "-p",
     prompt,
     "--output-format",
-    "json",
+    "text",
+    "--dangerously-skip-permissions",
+    "--disable-slash-commands",
+    "--no-session-persistence",
   ];
 
   if (agent.model) {
@@ -100,32 +116,15 @@ async function doRunClaudeCode(opts: CliRunOptions): Promise<CliRunResult> {
     agentId: agent.id,
     command: CLAUDE_BIN,
     args,
-    cwd: workspace,
+    cwd,
     timeoutMs: agent.timeoutMs,
     onStdout: opts.onOutput,
     onStderr: opts.onError,
   });
 
-  // Parse response
-  let response = "";
+  // Parse response — text format gives plain text output directly
+  const response = record.stdout.trim();
   let parsedJson: unknown = null;
-
-  try {
-    const trimmed = record.stdout.trim();
-    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-      parsedJson = JSON.parse(trimmed);
-      // Claude Code JSON output has a "result" field
-      if (parsedJson && typeof parsedJson === "object" && "result" in parsedJson) {
-        response = String((parsedJson as Record<string, unknown>).result);
-      } else {
-        response = trimmed;
-      }
-    } else {
-      response = trimmed;
-    }
-  } catch {
-    response = record.stdout.trim();
-  }
 
   const isHeartbeatOk = response.trim().toUpperCase().includes("HEARTBEAT_OK");
 

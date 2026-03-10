@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import { AgentManager } from "../agents/manager.js";
+import { ProcessSupervisor } from "../process/supervisor.js";
 import type { HeartbeatSchedule, HeartbeatEvent } from "./types.js";
 import type { CronJob } from "../config/schema.js";
 
@@ -8,6 +9,7 @@ export class HeartbeatRunner extends EventEmitter {
   private schedules = new Map<string, HeartbeatSchedule>();
   private running = false;
   private static instance: HeartbeatRunner | null = null;
+  private cronJobsHash = new Map<string, string>();
 
   static getInstance(): HeartbeatRunner {
     if (!HeartbeatRunner.instance) {
@@ -49,6 +51,7 @@ export class HeartbeatRunner extends EventEmitter {
       }
     }
     this.schedules.clear();
+    this.cronJobsHash.clear();
     console.log("[heartbeat] Runner stopped");
   }
 
@@ -57,14 +60,27 @@ export class HeartbeatRunner extends EventEmitter {
    * Also handles legacy heartbeat config as a fallback.
    */
   scheduleAgentCronJobs(agentId: string): void {
-    // First, clear all existing schedules for this agent
-    this.unscheduleAgentCronJobs(agentId);
-
     const mgr = AgentManager.getInstance();
     const state = mgr.getAgent(agentId);
     if (!state) return;
 
     const cronJobs = state.config.cronJobs ?? [];
+
+    // Compute hash of cron job configs to detect actual changes
+    const hash = JSON.stringify(cronJobs.map(cj => ({
+      id: cj.id, enabled: cj.enabled, intervalMinutes: cj.intervalMinutes,
+      taskMd: cj.taskMd, activeHours: cj.activeHours
+    })));
+
+    const prevHash = this.cronJobsHash.get(agentId);
+    if (prevHash === hash && this.schedules.size > 0) {
+      // Cron jobs haven't changed, don't reset timers
+      return;
+    }
+    this.cronJobsHash.set(agentId, hash);
+
+    // Clear all existing schedules for this agent now that we know config changed
+    this.unscheduleAgentCronJobs(agentId);
 
     if (cronJobs.length > 0) {
       // Schedule each enabled cron job
@@ -95,6 +111,7 @@ export class HeartbeatRunner extends EventEmitter {
     for (const key of keysToRemove) {
       this.schedules.delete(key);
     }
+    this.cronJobsHash.delete(agentId);
   }
 
   /** @deprecated Use scheduleAgentCronJobs instead */
@@ -163,8 +180,37 @@ export class HeartbeatRunner extends EventEmitter {
 
     this.emitEvent({ type: "heartbeat:tick", agentId, timestamp: Date.now() });
 
+    // Safety: check if agent is stuck in heartbeat/running status from a previous run
+    const mgr = AgentManager.getInstance();
+    const agentState = mgr.getAgent(agentId);
+    if (agentState && (agentState.status === "heartbeat" || agentState.status === "running")) {
+      const stuckThresholdMs = schedule.intervalMs * 2;
+      const lastHeartbeat = agentState.lastHeartbeat ?? 0;
+      if (Date.now() - lastHeartbeat > stuckThresholdMs) {
+        const stuckStatus = agentState.status;
+        console.warn(`[heartbeat] Agent ${agentId} appears stuck in "${stuckStatus}" status for ${Math.round((Date.now() - lastHeartbeat) / 1000)}s. Resetting to idle.`);
+        ProcessSupervisor.getInstance().killByAgent(agentId);
+        agentState.status = "idle";
+        agentState.currentRunId = null;
+        agentState.activeCronJobId = null;
+        agentState.lastError = `Reset from stuck "${stuckStatus}" state`;
+      } else {
+        // Agent is busy but not stuck yet - skip this tick
+        this.emitEvent({
+          type: "heartbeat:skip",
+          agentId,
+          timestamp: Date.now(),
+          reason: "Agent busy",
+        });
+        if (this.running && schedule.enabled) {
+          schedule.nextRunAt = Date.now() + schedule.intervalMs;
+          schedule.timer = setTimeout(() => this.tick(agentId, cronJobId), schedule.intervalMs);
+        }
+        return;
+      }
+    }
+
     try {
-      const mgr = AgentManager.getInstance();
       let result;
 
       if (cronJobId === "__heartbeat__") {

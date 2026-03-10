@@ -126,6 +126,9 @@ export class PulseConfig extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     this.fetchData();
+    gateway.on("connection", (data: any) => {
+      if (data.connected) this.fetchData();
+    });
   }
 
   private async fetchData(): Promise<void> {

@@ -135,6 +135,9 @@ export class PulseProjects extends LitElement {
     this.fetchData();
     gateway.on("project", () => this.fetchData());
     gateway.on("agent", () => this.fetchData());
+    gateway.on("connection", (data: any) => {
+      if (data.connected) this.fetchData();
+    });
   }
 
   private async fetchData(): Promise<void> {

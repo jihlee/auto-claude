@@ -234,6 +234,9 @@ export class PulseAgents extends LitElement {
     super.connectedCallback();
     this.fetchAgents();
     gateway.on("agent", () => this.fetchAgents());
+    gateway.on("connection", (data: any) => {
+      if (data.connected) this.fetchAgents();
+    });
   }
 
   private async fetchAgents(): Promise<void> {

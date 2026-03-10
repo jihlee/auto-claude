@@ -12,6 +12,7 @@ export interface AgentState {
   runCount: number;
   heartbeatCount: number;
   currentRunId: string | null;
+  activeCronJobId: string | null;
 }
 
 export interface AgentEvent {

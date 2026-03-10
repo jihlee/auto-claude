@@ -192,6 +192,11 @@ export class PulseSessions extends LitElement {
     const unsub = gateway.on("remote-session", () => this.fetchData());
     this.unsubscribers.push(unsub);
 
+    const connUnsub = gateway.on("connection", (data: any) => {
+      if (data.connected) this.fetchData();
+    });
+    this.unsubscribers.push(connUnsub);
+
     this.uptimeTimer = setInterval(() => this.requestUpdate(), 30000);
 
     this.startingPollTimer = setInterval(() => {

@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { nanoid } from "nanoid";
+import { openSync, readFileSync, closeSync, unlinkSync } from "node:fs";
 import treeKill from "tree-kill";
 import type { RunRecord, SpawnOptions, ProcessState } from "./types.js";
 
@@ -7,6 +8,10 @@ interface ManagedProcess {
   record: RunRecord;
   process: ChildProcess;
   timer: ReturnType<typeof setTimeout> | null;
+  stdoutFd: number;
+  stderrFd: number;
+  stdoutFile: string;
+  stderrFile: string;
 }
 
 export class ProcessSupervisor {
@@ -39,20 +44,32 @@ export class ProcessSupervisor {
 
     return new Promise((resolve, reject) => {
       try {
+        // Use file-based stdout/stderr capture (bun pipe issues with some CLIs)
+        const stdoutFile = `/tmp/claude-pulse-${id}-stdout.log`;
+        const stderrFile = `/tmp/claude-pulse-${id}-stderr.log`;
+        const stdoutFd = openSync(stdoutFile, "w");
+        const stderrFd = openSync(stderrFile, "w");
+
+        // stdin MUST be "ignore" — claude CLI blocks on pipe stdin even in -p mode
         const proc = spawn(opts.command, opts.args, {
           cwd: opts.cwd,
-          stdio: ["pipe", "pipe", "pipe"],
-          env: { ...process.env, ...opts.env },
+          stdio: ["ignore", stdoutFd, stderrFd],
+          env: { ...process.env, CLAUDECODE: undefined, ...opts.env },
           shell: false,
         });
 
         record.pid = proc.pid ?? null;
         record.state = "running";
+        console.log(`[supervisor] Spawned ${opts.command} (pid=${proc.pid}, agent=${opts.agentId}, id=${id})`);
 
         const managed: ManagedProcess = {
           record,
           process: proc,
           timer: null,
+          stdoutFd,
+          stderrFd,
+          stdoutFile,
+          stderrFile,
         };
 
         this.processes.set(id, managed);
@@ -63,18 +80,6 @@ export class ProcessSupervisor {
             this.kill(id);
           }, opts.timeoutMs);
         }
-
-        proc.stdout?.on("data", (data: Buffer) => {
-          const text = data.toString();
-          record.stdout += text;
-          opts.onStdout?.(text);
-        });
-
-        proc.stderr?.on("data", (data: Buffer) => {
-          const text = data.toString();
-          record.stderr += text;
-          opts.onStderr?.(text);
-        });
 
         proc.on("error", (err) => {
           record.error = err.message;
@@ -88,6 +93,24 @@ export class ProcessSupervisor {
           record.exitCode = code;
           record.state = "exited";
           record.exitedAt = Date.now();
+
+          // Read output from temp files
+          try {
+            closeSync(stdoutFd);
+            closeSync(stderrFd);
+            record.stdout = readFileSync(stdoutFile, "utf-8");
+            record.stderr = readFileSync(stderrFile, "utf-8");
+          } catch {
+            // Files may already be closed/deleted
+          }
+
+          // Clean up temp files
+          try { unlinkSync(stdoutFile); } catch {}
+          try { unlinkSync(stderrFile); } catch {}
+
+          const durationMs = record.exitedAt - record.startedAt;
+          console.log(`[supervisor] Process ${id} exited (code=${code}, ${durationMs}ms, stdout=${record.stdout.length}b)`);
+
           this.cleanup(id);
           opts.onExit?.(record);
           resolve(record);

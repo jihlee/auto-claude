@@ -39,6 +39,7 @@ export class AgentManager extends EventEmitter {
         runCount: 0,
         heartbeatCount: 0,
         currentRunId: null,
+        activeCronJobId: null,
       });
     }
   }
@@ -65,6 +66,7 @@ export class AgentManager extends EventEmitter {
       runCount: 0,
       heartbeatCount: 0,
       currentRunId: null,
+      activeCronJobId: null,
     };
 
     this.agents.set(id, state);
@@ -320,21 +322,27 @@ export class AgentManager extends EventEmitter {
     // Use the cron job's taskMd as the prompt
     const prompt = cronJob.taskMd || `Cron job "${cronJob.name}" triggered. No task description provided.`;
 
+    // Calculate timeout: cap at 80% of the cron interval, minimum 60s, max agent timeout
+    const cronIntervalMs = cronJob.intervalMinutes * 60 * 1000;
+    const cronTimeout = Math.max(60_000, Math.min(cronIntervalMs * 0.8, state.config.timeoutMs));
+
     state.status = "heartbeat";
     state.lastHeartbeat = Date.now();
+    state.activeCronJobId = cronJobId;
     const runId = nanoid(8);
     state.currentRunId = runId;
     this.emitEvent({ type: "agent:heartbeat", agentId, timestamp: Date.now(), data: { phase: "start", cronJobId, cronJobName: cronJob.name } });
 
     try {
       const result = await runClaudeCodeCli({
-        agent: state.config,
+        agent: { ...state.config, timeoutMs: cronTimeout },
         prompt,
       });
 
       state.status = "idle";
       state.heartbeatCount++;
       state.currentRunId = null;
+      state.activeCronJobId = null;
       state.lastHeartbeatResult = result.isHeartbeatOk ? "HEARTBEAT_OK" : result.response;
 
       const log: AgentRunLog = {
@@ -362,6 +370,7 @@ export class AgentManager extends EventEmitter {
       state.status = "error";
       state.lastError = err instanceof Error ? err.message : String(err);
       state.currentRunId = null;
+      state.activeCronJobId = null;
       this.emitEvent({
         type: "agent:run:error",
         agentId,

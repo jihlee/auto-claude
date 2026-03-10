@@ -28,6 +28,7 @@ interface AgentDetail {
   lastError: string | null;
   runCount: number;
   heartbeatCount: number;
+  activeCronJobId: string | null;
 }
 
 interface RunLog {
@@ -70,6 +71,13 @@ export class PulseAgentDetail extends LitElement {
   @state() private cronJobs: CronJob[] = [];
   @state() private editingCronJobId: string | null = null;
   @state() private showCronCreateForm = false;
+  @state() private runningCronJobId: string | null = null;
+  @state() private cronRunOutput = "";
+  @state() private cronRunStartTime: number | null = null;
+  @state() private cronRunElapsed = "";
+  @state() private _lastCronJobId: string | null = null;
+  private cronElapsedTimer: ReturnType<typeof setInterval> | null = null;
+  private cronEventCleanups: Array<() => void> = [];
 
   static styles = css`
     :host { display: block; }
@@ -683,6 +691,96 @@ export class PulseAgentDetail extends LitElement {
       margin: 0 0 12px;
     }
 
+    .cron-running-indicator {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    .cron-running-indicator .spinner {
+      width: 12px;
+      height: 12px;
+      border: 2px solid var(--accent-subtle);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .cron-run-panel {
+      margin-top: 8px;
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+    }
+
+    .cron-run-panel .run-status {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+
+    .cron-run-panel .run-status .elapsed {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .cron-run-output {
+      background: var(--bg-inset);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xs);
+      padding: 12px;
+      font-family: var(--font-mono, monospace);
+      font-size: 12px;
+      line-height: 1.5;
+      max-height: 300px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--text);
+    }
+
+    .cron-run-result {
+      margin-top: 8px;
+    }
+
+    .cron-run-result.success {
+      border-left: 3px solid var(--green);
+      padding-left: 12px;
+    }
+
+    .cron-run-result.error {
+      border-left: 3px solid var(--red);
+      padding-left: 12px;
+    }
+
+    .cron-run-result .result-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .cron-run-result .result-header.success { color: var(--green); }
+    .cron-run-result .result-header.error { color: var(--red); }
+
+    button.running {
+      background: var(--accent-subtle) !important;
+      color: var(--accent) !important;
+      border-color: var(--accent) !important;
+      cursor: not-allowed;
+      opacity: 0.8;
+    }
+
     .toggle-switch {
       position: relative;
       display: inline-block;
@@ -730,6 +828,9 @@ export class PulseAgentDetail extends LitElement {
     super.connectedCallback();
     this.fetchAgent();
     gateway.on("agent", () => this.fetchAgent());
+    gateway.on("connection", (data: any) => {
+      if (data.connected) this.fetchAgent();
+    });
   }
 
   updated(changed: Map<string, unknown>): void {
@@ -755,6 +856,59 @@ export class PulseAgentDetail extends LitElement {
       this.runs = runs;
       this.cronJobs = cronJobs;
       this.loading = false;
+
+      // Restore cron job running state from backend if we don't have local tracking
+      if (agent.status === "heartbeat" && agent.activeCronJobId && !this.runningCronJobId) {
+        this.runningCronJobId = agent.activeCronJobId;
+        this._lastCronJobId = agent.activeCronJobId;
+        this.cronRunOutput = "Running...";
+        this.cronRunStartTime = agent.lastHeartbeat ?? Date.now();
+        const elapsed = Math.floor((Date.now() - (agent.lastHeartbeat ?? Date.now())) / 1000);
+        this.cronRunElapsed = elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${elapsed % 60}s`;
+
+        // Start elapsed timer
+        if (!this.cronElapsedTimer) {
+          this.cronElapsedTimer = setInterval(() => {
+            if (this.cronRunStartTime) {
+              const el = Math.floor((Date.now() - this.cronRunStartTime) / 1000);
+              this.cronRunElapsed = el < 60 ? `${el}s` : `${Math.floor(el / 60)}m ${el % 60}s`;
+              this.requestUpdate();
+            }
+          }, 1000);
+        }
+
+        // Subscribe to completion events
+        this.cronEventCleanups.forEach((fn) => fn());
+        this.cronEventCleanups = [];
+
+        const onAgent = gateway.on("agent", (payload: any) => {
+          if (payload.agentId !== this.agentId) return;
+          if (payload.type === "agent:heartbeat" && payload.data?.phase === "complete") {
+            const log = payload.data?.result;
+            this.cronRunOutput = log?.response || "(completed with no output)";
+            this.finishCronRun(false, log?.error);
+          } else if (payload.type === "agent:run:error") {
+            this.cronRunOutput = `Error: ${payload.data?.error || "Unknown error"}`;
+            this.finishCronRun(true);
+          }
+        });
+        this.cronEventCleanups.push(onAgent);
+
+        const onHeartbeat = gateway.on("heartbeat", (payload: any) => {
+          if (payload.agentId !== this.agentId) return;
+          if (payload.type === "heartbeat:complete") {
+            if (payload.data?.response) this.cronRunOutput = payload.data.response;
+            this.finishCronRun(false);
+          } else if (payload.type === "heartbeat:error") {
+            this.cronRunOutput = `Error: ${payload.reason || "Unknown error"}`;
+            this.finishCronRun(true);
+          }
+        });
+        this.cronEventCleanups.push(onHeartbeat);
+      } else if (agent.status !== "heartbeat" && this.runningCronJobId) {
+        // Backend says not running anymore but we still have local running state — clean up
+        this.finishCronRun(false);
+      }
     } catch (err) {
       console.error("Failed to fetch agent:", err);
       this.loading = false;
@@ -904,15 +1058,90 @@ export class PulseAgentDetail extends LitElement {
   }
 
   private async triggerCronJob(cronJobId: string): Promise<void> {
+    if (this.runningCronJobId) return; // Already running
+
+    this._lastCronJobId = cronJobId;
+    this.runningCronJobId = cronJobId;
+    this.cronRunOutput = "";
+    this.cronRunStartTime = Date.now();
+    this.cronRunElapsed = "0s";
+
+    // Start elapsed timer
+    this.cronElapsedTimer = setInterval(() => {
+      if (this.cronRunStartTime) {
+        const elapsed = Math.floor((Date.now() - this.cronRunStartTime) / 1000);
+        if (elapsed < 60) {
+          this.cronRunElapsed = `${elapsed}s`;
+        } else {
+          this.cronRunElapsed = `${Math.floor(elapsed / 60)}m ${elapsed % 60}s`;
+        }
+        this.requestUpdate();
+      }
+    }, 1000);
+
+    // Listen for events
+    this.cronEventCleanups.forEach((fn) => fn());
+    this.cronEventCleanups = [];
+
+    const onAgent = gateway.on("agent", (payload: any) => {
+      if (payload.agentId !== this.agentId) return;
+
+      if (payload.type === "agent:heartbeat") {
+        if (payload.data?.phase === "complete") {
+          const log = payload.data?.result;
+          this.cronRunOutput = log?.response || "(completed with no output)";
+          this.finishCronRun(false, log?.error);
+        }
+      } else if (payload.type === "agent:run:error") {
+        this.cronRunOutput = `Error: ${payload.data?.error || "Unknown error"}`;
+        this.finishCronRun(true);
+      }
+    });
+    this.cronEventCleanups.push(onAgent);
+
+    const onHeartbeat = gateway.on("heartbeat", (payload: any) => {
+      if (payload.agentId !== this.agentId) return;
+
+      if (payload.type === "heartbeat:complete") {
+        const data = payload.data;
+        if (data?.response) {
+          this.cronRunOutput = data.response;
+        }
+        this.finishCronRun(false);
+      } else if (payload.type === "heartbeat:error") {
+        this.cronRunOutput = `Error: ${payload.reason || "Unknown error"}`;
+        this.finishCronRun(true);
+      }
+    });
+    this.cronEventCleanups.push(onHeartbeat);
+
     try {
       await gateway.request("agents.cronJobs.trigger", {
         agentId: this.agentId,
         cronJobId,
       });
-      await this.fetchAgent();
+      this.cronRunOutput = "Running...";
+      this.requestUpdate();
     } catch (err) {
-      console.error("Failed to trigger cron job:", err);
+      this.cronRunOutput = `Failed to trigger: ${err instanceof Error ? err.message : String(err)}`;
+      this.finishCronRun(true);
     }
+  }
+
+  private finishCronRun(isError: boolean, errorMsg?: string): void {
+    if (this.cronElapsedTimer) {
+      clearInterval(this.cronElapsedTimer);
+      this.cronElapsedTimer = null;
+    }
+    this.cronEventCleanups.forEach((fn) => fn());
+    this.cronEventCleanups = [];
+    if (errorMsg) {
+      this.cronRunOutput += `\n\nError: ${errorMsg}`;
+    }
+    this.runningCronJobId = null;
+    this.cronRunStartTime = null;
+    this.fetchAgent();
+    this.requestUpdate();
   }
 
   private async toggleCronJobEnabled(cronJob: CronJob): Promise<void> {
@@ -1171,6 +1400,7 @@ export class PulseAgentDetail extends LitElement {
 
   private renderCronCard(cj: CronJob) {
     const isEditing = this.editingCronJobId === cj.id;
+    const isRunning = this.runningCronJobId === cj.id;
 
     return html`
       <div class="cron-card" data-cron-id="${cj.id}">
@@ -1180,9 +1410,20 @@ export class PulseAgentDetail extends LitElement {
             <span class="cron-badge ${cj.enabled ? "cron-enabled" : "cron-disabled"}">
               ${cj.enabled ? "enabled" : "disabled"}
             </span>
+            ${isRunning ? html`
+              <span class="cron-running-indicator">
+                <span class="spinner"></span>
+                Running ${this.cronRunElapsed}
+              </span>
+            ` : ""}
           </div>
           <div class="cron-actions">
-            <button @click=${() => this.triggerCronJob(cj.id)} title="Trigger now">Run</button>
+            <button
+              class="${isRunning ? "running" : ""}"
+              @click=${() => this.triggerCronJob(cj.id)}
+              title="Trigger now"
+              ?disabled=${!!this.runningCronJobId}
+            >${isRunning ? "Running..." : "Run"}</button>
             <button @click=${() => (this.editingCronJobId = isEditing ? null : cj.id)}>
               ${isEditing ? "Close" : "Edit"}
             </button>
@@ -1199,6 +1440,30 @@ export class PulseAgentDetail extends LitElement {
           ${cj.createdAt ? html`<span>Created ${new Date(cj.createdAt).toLocaleDateString()}</span>` : ""}
           ${cj.taskMd ? html`<span>${cj.taskMd.length} chars</span>` : html`<span style="color:var(--yellow)">No task defined</span>`}
         </div>
+
+        ${isRunning ? html`
+          <div class="cron-run-panel">
+            <div class="run-status">
+              <span class="cron-running-indicator">
+                <span class="spinner"></span>
+                Processing...
+              </span>
+              <span class="elapsed">${this.cronRunElapsed}</span>
+            </div>
+            <div class="cron-run-output">${this.cronRunOutput || "Waiting for response..."}</div>
+          </div>
+        ` : ""}
+
+        ${!isRunning && this.cronRunOutput && this._lastCronJobId === cj.id ? html`
+          <div class="cron-run-panel">
+            <div class="cron-run-result ${this.cronRunOutput.startsWith("Error") ? "error" : "success"}">
+              <div class="result-header ${this.cronRunOutput.startsWith("Error") ? "error" : "success"}">
+                ${this.cronRunOutput.startsWith("Error") ? "Failed" : "Completed"} (${this.cronRunElapsed})
+              </div>
+              <div class="cron-run-output">${this.cronRunOutput}</div>
+            </div>
+          </div>
+        ` : ""}
 
         ${isEditing ? html`
           <div class="cron-edit">

@@ -318,6 +318,9 @@ export class PulseLogs extends LitElement {
     gateway.on("agent", () => {
       if (this.activeTab === "agent") this.fetchLogs();
     });
+    gateway.on("connection", (data: any) => {
+      if (data.connected) this.fetchData();
+    });
   }
 
   disconnectedCallback(): void {
