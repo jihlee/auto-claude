@@ -77,7 +77,11 @@ export class AgentManager extends EventEmitter {
   removeAgentById(agentId: string): boolean {
     ProcessSupervisor.getInstance().killByAgent(agentId);
     this.agents.delete(agentId);
-    return removeAgent(agentId);
+    const removed = removeAgent(agentId);
+    if (removed) {
+      this.emitEvent({ type: "agent:removed", agentId, timestamp: Date.now(), data: {} });
+    }
+    return removed;
   }
 
   updateAgentConfig(agentId: string, updates: Partial<AgentConfig>): AgentState | null {
