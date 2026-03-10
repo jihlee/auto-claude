@@ -53,6 +53,7 @@ export class PulseHeartbeatGrid extends LitElement {
   @state() private maxColumns = 25;
   @state() private loading = true;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private unsubscribers: (() => void)[] = [];
 
   static styles = css`
     :host { display: block; }
@@ -321,16 +322,17 @@ export class PulseHeartbeatGrid extends LitElement {
     super.connectedCallback();
     this.fetchData();
     this.pollTimer = setInterval(() => this.fetchData(), 5000);
-    gateway.on("agent", () => this.fetchData());
-    gateway.on("heartbeat", () => this.fetchData());
-    gateway.on("connection", (data: any) => {
+    this.unsubscribers.push(gateway.on("agent", () => this.fetchData()));
+    this.unsubscribers.push(gateway.on("heartbeat", () => this.fetchData()));
+    this.unsubscribers.push(gateway.on("connection", (data: any) => {
       if (data.connected) this.fetchData();
-    });
+    }));
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     if (this.pollTimer) clearInterval(this.pollTimer);
+    for (const unsub of this.unsubscribers) unsub();
   }
 
   private async fetchData(): Promise<void> {

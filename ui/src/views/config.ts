@@ -9,6 +9,7 @@ export class PulseConfig extends LitElement {
   @state() private editText = "";
   @state() private health: any = null;
   @state() private methods: string[] = [];
+  private unsubscribers: (() => void)[] = [];
 
   static styles = css`
     :host { display: block; }
@@ -126,9 +127,15 @@ export class PulseConfig extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     this.fetchData();
-    gateway.on("connection", (data: any) => {
+    this.unsubscribers.push(gateway.on("connection", (data: any) => {
       if (data.connected) this.fetchData();
-    });
+    }));
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.unsubscribers.forEach(fn => fn());
+    this.unsubscribers = [];
   }
 
   private async fetchData(): Promise<void> {

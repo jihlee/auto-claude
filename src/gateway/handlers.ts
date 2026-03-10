@@ -69,6 +69,7 @@ register("status", () => {
       heartbeatCount: a.heartbeatCount,
       heartbeatEnabled: a.config.heartbeat.enabled,
       heartbeatInterval: a.config.heartbeat.intervalMinutes,
+      activeCronJobId: a.activeCronJobId,
     })),
     heartbeat: {
       schedules: hb.getSchedules().map((s) => ({
@@ -111,6 +112,7 @@ register("agents.list", () => {
     createdAt: a.config.createdAt,
     source: a.config.source ?? "config",
     sourceFile: a.config.sourceFile,
+    activeCronJobId: a.activeCronJobId,
   }));
 });
 

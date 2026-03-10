@@ -38,6 +38,7 @@ export class PulseLogs extends LitElement {
   @state() private systemCategoryFilter = "";
   @state() private autoRefresh = true;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private unsubscribers: (() => void)[] = [];
 
   static styles = css`
     :host { display: block; }
@@ -315,17 +316,18 @@ export class PulseLogs extends LitElement {
     this.pollTimer = setInterval(() => {
       if (this.autoRefresh) this.fetchData();
     }, 5000);
-    gateway.on("agent", () => {
+    this.unsubscribers.push(gateway.on("agent", () => {
       if (this.activeTab === "agent") this.fetchLogs();
-    });
-    gateway.on("connection", (data: any) => {
+    }));
+    this.unsubscribers.push(gateway.on("connection", (data: any) => {
       if (data.connected) this.fetchData();
-    });
+    }));
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     if (this.pollTimer) clearInterval(this.pollTimer);
+    for (const unsub of this.unsubscribers) unsub();
   }
 
   private fetchData(): void {

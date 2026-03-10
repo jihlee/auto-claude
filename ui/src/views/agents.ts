@@ -18,6 +18,7 @@ interface AgentInfo {
   runCount: number;
   heartbeatCount: number;
   createdAt: string;
+  activeCronJobId: string | null;
 }
 
 @customElement("pulse-agents")
@@ -26,6 +27,7 @@ export class PulseAgents extends LitElement {
   @state() private showRunPrompt: string | null = null;
   @state() private runOutput = "";
   @state() private running = false;
+  private unsubscribers: (() => void)[] = [];
 
   static styles = css`
     :host { display: block; }
@@ -233,10 +235,17 @@ export class PulseAgents extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     this.fetchAgents();
-    gateway.on("agent", () => this.fetchAgents());
-    gateway.on("connection", (data: any) => {
+    const unsub = gateway.on("agent", () => this.fetchAgents());
+    this.unsubscribers.push(unsub);
+    const connUnsub = gateway.on("connection", (data: any) => {
       if (data.connected) this.fetchAgents();
     });
+    this.unsubscribers.push(connUnsub);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    for (const unsub of this.unsubscribers) unsub();
   }
 
   private async fetchAgents(): Promise<void> {

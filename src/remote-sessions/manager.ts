@@ -179,6 +179,7 @@ export class RemoteSessionManager extends EventEmitter {
   dismissSession(sessionId: string): boolean {
     const session = this.sessions.get(sessionId);
     if (!session) return false;
+    if (session.status === "active" || session.status === "starting") return false;
 
     this.sessions.delete(sessionId);
     this.persistSessions();

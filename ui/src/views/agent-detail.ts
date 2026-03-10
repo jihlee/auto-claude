@@ -78,6 +78,7 @@ export class PulseAgentDetail extends LitElement {
   @state() private _lastCronJobId: string | null = null;
   private cronElapsedTimer: ReturnType<typeof setInterval> | null = null;
   private cronEventCleanups: Array<() => void> = [];
+  private unsubscribers: (() => void)[] = [];
 
   static styles = css`
     :host { display: block; }
@@ -827,10 +828,24 @@ export class PulseAgentDetail extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     this.fetchAgent();
-    gateway.on("agent", () => this.fetchAgent());
-    gateway.on("connection", (data: any) => {
-      if (data.connected) this.fetchAgent();
-    });
+    this.unsubscribers.push(gateway.on("agent", () => this.fetchAgent()));
+    this.unsubscribers.push(
+      gateway.on("connection", (data: any) => {
+        if (data.connected) this.fetchAgent();
+      })
+    );
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    for (const unsub of this.unsubscribers) unsub();
+    this.unsubscribers = [];
+    if (this.cronElapsedTimer) {
+      clearInterval(this.cronElapsedTimer);
+      this.cronElapsedTimer = null;
+    }
+    this.cronEventCleanups.forEach((fn) => fn());
+    this.cronEventCleanups = [];
   }
 
   updated(changed: Map<string, unknown>): void {

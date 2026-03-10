@@ -54,7 +54,7 @@ export class ProcessSupervisor {
         const proc = spawn(opts.command, opts.args, {
           cwd: opts.cwd,
           stdio: ["ignore", stdoutFd, stderrFd],
-          env: { ...process.env, CLAUDECODE: undefined, ...opts.env },
+          env: (() => { const e = { ...process.env, ...opts.env }; delete e.CLAUDECODE; return e; })(),
           shell: false,
         });
 

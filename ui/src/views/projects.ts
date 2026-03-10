@@ -35,6 +35,7 @@ export class PulseProjects extends LitElement {
   @state() private showCreateForm = false;
   @state() private selectedProject: ProjectInfo | null = null;
   @state() private claudeAgents: { filename: string; name: string; model: string; description: string }[] = [];
+  private unsubscribers: (() => void)[] = [];
 
   static styles = css`
     :host { display: block; }
@@ -133,11 +134,17 @@ export class PulseProjects extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     this.fetchData();
-    gateway.on("project", () => this.fetchData());
-    gateway.on("agent", () => this.fetchData());
-    gateway.on("connection", (data: any) => {
+    this.unsubscribers.push(gateway.on("project", () => this.fetchData()));
+    this.unsubscribers.push(gateway.on("agent", () => this.fetchData()));
+    this.unsubscribers.push(gateway.on("connection", (data: any) => {
       if (data.connected) this.fetchData();
-    });
+    }));
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.unsubscribers.forEach(fn => fn());
+    this.unsubscribers = [];
   }
 
   private async fetchData(): Promise<void> {
