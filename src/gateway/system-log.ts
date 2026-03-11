@@ -1,3 +1,5 @@
+import { insertSystemLog, querySystemLogs } from "../storage/db.js";
+
 export type SystemLogLevel = "info" | "warn" | "error" | "debug";
 
 export interface SystemLogEntry {
@@ -36,6 +38,14 @@ class SystemLogStore {
     while (this.entries.length > MAX_ENTRIES) {
       this.entries.shift();
     }
+    try {
+      entry.id = insertSystemLog(entry);
+    } catch (err) {
+      // DB not available yet (early startup) — keep in-memory only
+      if (this.seq <= 3) {
+        console.error("[syslog] DB write failed:", err instanceof Error ? err.message : err);
+      }
+    }
     return entry;
   }
 
@@ -56,20 +66,25 @@ class SystemLogStore {
   }
 
   getEntries(opts?: { level?: SystemLogLevel; category?: string; limit?: number; since?: number }): SystemLogEntry[] {
-    let result = this.entries;
-    if (opts?.since) {
-      result = result.filter((e) => e.timestamp >= opts.since!);
+    try {
+      return querySystemLogs(opts);
+    } catch {
+      // Fallback to in-memory if DB fails
+      let result = this.entries;
+      if (opts?.since) {
+        result = result.filter((e) => e.timestamp >= opts.since!);
+      }
+      if (opts?.level) {
+        result = result.filter((e) => e.level === opts.level);
+      }
+      if (opts?.category) {
+        result = result.filter((e) => e.category === opts.category);
+      }
+      if (opts?.limit) {
+        result = result.slice(-opts.limit);
+      }
+      return result;
     }
-    if (opts?.level) {
-      result = result.filter((e) => e.level === opts.level);
-    }
-    if (opts?.category) {
-      result = result.filter((e) => e.category === opts.category);
-    }
-    if (opts?.limit) {
-      result = result.slice(-opts.limit);
-    }
-    return result;
   }
 
   clear(): void {

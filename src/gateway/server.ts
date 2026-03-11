@@ -11,6 +11,7 @@ import { MessageStore } from "../messaging/store.js";
 import { SharedMemory } from "../memory/shared-store.js";
 import { ProjectManager } from "../projects/manager.js";
 import { RemoteSessionManager } from "../remote-sessions/manager.js";
+import { closeDb } from "../storage/db.js";
 import { handleLinearWebhook } from "../webhooks/linear.js";
 import {
   parseFrame,
@@ -396,6 +397,7 @@ export class GatewayServer {
     return new Promise((resolve) => {
       this.wss.close(() => {
         this.httpServer.close(() => {
+          closeDb();
           syslog.info("server", "Gateway stopped");
           console.log("[gateway] Server stopped");
           resolve();
