@@ -1,24 +1,42 @@
 import { paths } from "../config/paths.js";
 import { join } from "node:path";
+import { chmodSync } from "node:fs";
 import type { AgentRunLog } from "../agents/types.js";
 import type { SystemLogEntry, SystemLogLevel } from "../gateway/system-log.js";
 
+interface SqliteStatement {
+  run(...params: (string | number | null | undefined)[]): void;
+  all(...params: (string | number | null | undefined)[]): unknown[];
+  get(...params: (string | number | null | undefined)[]): unknown;
+}
+
+interface SqliteDatabase {
+  prepare(sql: string): SqliteStatement;
+  run(sql: string): void;
+  close(): void;
+}
+
+type SqliteDatabaseConstructor = new (path: string, options?: { create?: boolean }) => SqliteDatabase;
+
 // Dynamic import: bun:sqlite is only available in Bun runtime, not Node.js
-let DatabaseClass: any = null;
+let DatabaseClass: SqliteDatabaseConstructor | null = null;
 try {
-  DatabaseClass = (await import("bun:sqlite")).Database;
+  DatabaseClass = (await import("bun:sqlite")).Database as unknown as SqliteDatabaseConstructor;
 } catch {
   // bun:sqlite not available (running under Node.js / vitest)
 }
 
-let db: any = null;
+let db: SqliteDatabase | null = null;
 
-export function getDb(): any {
+export function getDb(): SqliteDatabase {
   if (db) return db;
   if (!DatabaseClass) throw new Error("SQLite not available (bun:sqlite requires Bun runtime)");
 
   const dbPath = join(paths.home, "pulse.db");
   db = new DatabaseClass(dbPath, { create: true });
+
+  // Restrict DB file permissions (owner read/write only)
+  try { chmodSync(dbPath, 0o600); } catch { /* ignore if already restricted */ }
 
   // WAL mode for better concurrent read/write
   db.run("PRAGMA journal_mode = WAL");
@@ -28,7 +46,13 @@ export function getDb(): any {
   return db;
 }
 
-function createTables(d: any): void {
+const MAX_QUERY_LIMIT = 1000;
+
+function clampLimit(limit: number): number {
+  return Math.max(1, Math.min(limit, MAX_QUERY_LIMIT));
+}
+
+function createTables(d: SqliteDatabase): void {
   d.run(`
     CREATE TABLE IF NOT EXISTS agent_runs (
       id TEXT PRIMARY KEY,
@@ -87,19 +111,20 @@ export function insertAgentRun(log: AgentRunLog): void {
 
 export function queryAgentRuns(agentId?: string, limit = 50): AgentRunLog[] {
   const d = getDb();
-  let sql = "SELECT * FROM agent_runs";
+  let subquery = "SELECT * FROM agent_runs";
   const params: (string | number)[] = [];
 
   if (agentId) {
-    sql += " WHERE agent_id = ?";
+    subquery += " WHERE agent_id = ?";
     params.push(agentId);
   }
 
-  sql += " ORDER BY started_at DESC LIMIT ?";
-  params.push(limit);
+  subquery += " ORDER BY started_at DESC LIMIT ?";
+  params.push(clampLimit(limit));
 
+  const sql = `SELECT * FROM (${subquery}) ORDER BY started_at ASC`;
   const rows = d.prepare(sql).all(...params) as AgentRunRow[];
-  return rows.reverse().map(rowToAgentRunLog);
+  return rows.map(rowToAgentRunLog);
 }
 
 interface AgentRunRow {
@@ -173,15 +198,16 @@ export function querySystemLogs(opts?: {
     params.push(opts.category);
   }
 
-  let sql = "SELECT * FROM system_logs";
+  let subquery = "SELECT * FROM system_logs";
   if (conditions.length > 0) {
-    sql += " WHERE " + conditions.join(" AND ");
+    subquery += " WHERE " + conditions.join(" AND ");
   }
-  sql += " ORDER BY id DESC LIMIT ?";
-  params.push(opts?.limit ?? 200);
+  subquery += " ORDER BY id DESC LIMIT ?";
+  params.push(clampLimit(opts?.limit ?? 200));
 
+  const sql = `SELECT * FROM (${subquery}) ORDER BY id ASC`;
   const rows = d.prepare(sql).all(...params) as SystemLogRow[];
-  return rows.reverse().map(rowToSystemLogEntry);
+  return rows.map(rowToSystemLogEntry);
 }
 
 interface SystemLogRow {

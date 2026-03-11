@@ -397,10 +397,12 @@ export class AgentManager extends EventEmitter {
     }
   }
 
+  private static readonly MAX_IN_MEMORY_LOGS = 200;
+
   private addLog(log: AgentRunLog): void {
     this.logs.push(log);
-    if (this.logs.length > 200) {
-      this.logs = this.logs.slice(-200);
+    if (this.logs.length > AgentManager.MAX_IN_MEMORY_LOGS) {
+      this.logs = this.logs.slice(-AgentManager.MAX_IN_MEMORY_LOGS);
     }
     try {
       insertAgentRun(log);
