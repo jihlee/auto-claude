@@ -43,6 +43,13 @@ export function getDb(): SqliteDatabase {
   db.run("PRAGMA synchronous = NORMAL");
 
   createTables(db);
+
+  // Prune old rows on startup to prevent unbounded growth
+  try {
+    pruneAgentRuns();
+    pruneSystemLogs();
+  } catch { /* first run, tables may be empty */ }
+
   return db;
 }
 
@@ -228,6 +235,23 @@ function rowToSystemLogEntry(row: SystemLogRow): SystemLogEntry {
     message: row.message,
     detail: row.detail ?? undefined,
   };
+}
+
+// ── Retention ──
+
+export function pruneAgentRuns(keepRows = 10000): void {
+  const d = getDb();
+  d.run(`DELETE FROM agent_runs WHERE id NOT IN (SELECT id FROM agent_runs ORDER BY started_at DESC LIMIT ?)`, keepRows);
+}
+
+export function pruneSystemLogs(keepRows = 5000): void {
+  const d = getDb();
+  d.run(`DELETE FROM system_logs WHERE id NOT IN (SELECT id FROM system_logs ORDER BY id DESC LIMIT ?)`, keepRows);
+}
+
+export function clearSystemLogs(): void {
+  const d = getDb();
+  d.run("DELETE FROM system_logs");
 }
 
 // ── Cleanup ──
