@@ -11,8 +11,7 @@ import { parseDirectives, routeDirectives } from "../messaging/router.js";
 import { MessageStore } from "../messaging/store.js";
 import { SharedMemory } from "../memory/shared-store.js";
 import { buildRoleSystemPrompt, type AgentRole } from "./roles.js";
-
-const MAX_LOGS = 200;
+import { insertAgentRun, queryAgentRuns } from "../storage/db.js";
 
 export class AgentManager extends EventEmitter {
   private agents = new Map<string, AgentState>();
@@ -386,17 +385,27 @@ export class AgentManager extends EventEmitter {
   }
 
   getLogs(agentId?: string, limit = 50): AgentRunLog[] {
-    let logs = this.logs;
-    if (agentId) {
-      logs = logs.filter((l) => l.agentId === agentId);
+    try {
+      return queryAgentRuns(agentId, limit);
+    } catch {
+      // Fallback to in-memory if DB fails
+      let logs = this.logs;
+      if (agentId) {
+        logs = logs.filter((l) => l.agentId === agentId);
+      }
+      return logs.slice(-limit);
     }
-    return logs.slice(-limit);
   }
 
   private addLog(log: AgentRunLog): void {
     this.logs.push(log);
-    if (this.logs.length > MAX_LOGS) {
-      this.logs = this.logs.slice(-MAX_LOGS);
+    if (this.logs.length > 200) {
+      this.logs = this.logs.slice(-200);
+    }
+    try {
+      insertAgentRun(log);
+    } catch (err) {
+      console.error("[manager] Failed to persist run log:", err);
     }
   }
 
