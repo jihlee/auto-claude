@@ -14,7 +14,8 @@
     "dev:ui": "cd ui && bun run dev",
     "start": "bun dist/cli.js",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:db": "bun test tests/db.test.ts"
   },
   "dependencies": {
     "chalk": "^5.4.1",

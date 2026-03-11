@@ -241,12 +241,12 @@ function rowToSystemLogEntry(row: SystemLogRow): SystemLogEntry {
 
 export function pruneAgentRuns(keepRows = 10000): void {
   const d = getDb();
-  d.run(`DELETE FROM agent_runs WHERE id NOT IN (SELECT id FROM agent_runs ORDER BY started_at DESC LIMIT ?)`, keepRows);
+  d.prepare("DELETE FROM agent_runs WHERE id NOT IN (SELECT id FROM agent_runs ORDER BY started_at DESC LIMIT ?)").run(keepRows);
 }
 
 export function pruneSystemLogs(keepRows = 5000): void {
   const d = getDb();
-  d.run(`DELETE FROM system_logs WHERE id NOT IN (SELECT id FROM system_logs ORDER BY id DESC LIMIT ?)`, keepRows);
+  d.prepare("DELETE FROM system_logs WHERE id NOT IN (SELECT id FROM system_logs ORDER BY id DESC LIMIT ?)").run(keepRows);
 }
 
 export function clearSystemLogs(): void {
