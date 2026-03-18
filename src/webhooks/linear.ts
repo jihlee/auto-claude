@@ -110,7 +110,8 @@ function verifyLinearSignature(req: Request): boolean {
   if (!secret) return false;
   const signature = req.headers["linear-signature"] as string | undefined;
   if (!signature) return false;
-  const body = JSON.stringify(req.body);
+  const body = (req as any).rawBody as Buffer | undefined;
+  if (!body) return false;
   const expected = createHmac("sha256", secret).update(body).digest("hex");
   try {
     return timingSafeEqual(Buffer.from(signature), Buffer.from(expected));

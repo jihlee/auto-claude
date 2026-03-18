@@ -62,7 +62,11 @@ export class GatewayServer {
   }
 
   private setupHttp(): void {
-    this.app.use(express.json());
+    this.app.use(express.json({
+      verify: (req, _res, buf) => {
+        (req as any).rawBody = buf;
+      },
+    }));
 
     // Auth endpoints
     this.app.get("/api/auth/status", (_req: Request, res: Response) => {

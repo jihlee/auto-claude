@@ -1,6 +1,7 @@
 import { LitElement, html, css } from "lit";
 import { customElement, state, property } from "lit/decorators.js";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
+import DOMPurify from "dompurify";
 import { marked } from "marked";
 import { gateway } from "../gateway-client.js";
 
@@ -1337,13 +1338,10 @@ export class PulseAgentDetail extends LitElement {
   private renderMarkdown(content: string): string {
     if (!content) return "<p>(no content)</p>";
     try {
-      let result = marked.parse(content, { async: false }) as string;
-      // Sanitize: strip script tags and on* event handlers
-      result = result.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "");
-      result = result.replace(/\bon\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
-      return result;
+      const raw = marked.parse(content, { async: false }) as string;
+      return DOMPurify.sanitize(raw);
     } catch {
-      return content.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      return DOMPurify.sanitize(content);
     }
   }
 
