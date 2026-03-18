@@ -476,22 +476,51 @@ describe("Projects, Messages, Memory, Logs", () => {
 // ─── REST API Fallback ───
 
 describe("REST API", () => {
-  it("GET /api/agents returns agents array", async () => {
+  let authToken: string;
+
+  beforeAll(async () => {
+    // Ensure setup and get a token
+    await fetch(`${BASE_URL()}/api/auth/setup`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "testadmin", password: "testpassword123" }),
+    });
+    const loginRes = await fetch(`${BASE_URL()}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "testadmin", password: "testpassword123" }),
+    });
+    const loginData = await loginRes.json();
+    authToken = loginData.token;
+  });
+
+  it("GET /api/agents requires auth", async () => {
     const res = await fetch(`${BASE_URL()}/api/agents`);
+    expect(res.status).toBe(401);
+  });
+
+  it("GET /api/agents returns agents array with auth", async () => {
+    const res = await fetch(`${BASE_URL()}/api/agents`, {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(Array.isArray(data)).toBe(true);
   });
 
-  it("GET /api/status returns status object", async () => {
-    const res = await fetch(`${BASE_URL()}/api/status`);
+  it("GET /api/status returns status object with auth", async () => {
+    const res = await fetch(`${BASE_URL()}/api/status`, {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.agents).toBeDefined();
   });
 
-  it("GET /api/logs returns logs array", async () => {
-    const res = await fetch(`${BASE_URL()}/api/logs`);
+  it("GET /api/logs returns logs array with auth", async () => {
+    const res = await fetch(`${BASE_URL()}/api/logs`, {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(Array.isArray(data)).toBe(true);

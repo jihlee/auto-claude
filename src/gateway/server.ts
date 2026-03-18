@@ -124,8 +124,18 @@ export class GatewayServer {
       });
     });
 
+    // Auth middleware for REST API
+    const requireAuth = (req: Request, res: Response, next: () => void) => {
+      const token = (req.headers.authorization ?? "").replace("Bearer ", "");
+      if (!token || !validateSession(token)) {
+        res.status(401).json({ error: "Unauthorized" });
+        return;
+      }
+      next();
+    };
+
     // REST API for agents (fallback for non-WS clients)
-    this.app.get("/api/agents", (_req: Request, res: Response) => {
+    this.app.get("/api/agents", requireAuth, (_req: Request, res: Response) => {
       const agents = AgentManager.getInstance().getAllAgents();
       res.json(agents.map((a) => ({
         id: a.config.id,
@@ -139,7 +149,7 @@ export class GatewayServer {
       })));
     });
 
-    this.app.get("/api/status", (_req: Request, res: Response) => {
+    this.app.get("/api/status", requireAuth, (_req: Request, res: Response) => {
       const handler = getHandler("status");
       if (handler) {
         const result = handler({ type: "req", id: "http", method: "status" });
@@ -149,7 +159,7 @@ export class GatewayServer {
       }
     });
 
-    this.app.get("/api/logs", (req: Request, res: Response) => {
+    this.app.get("/api/logs", requireAuth, (req: Request, res: Response) => {
       const agentId = req.query.agentId as string | undefined;
       const limit = parseInt(req.query.limit as string) || 50;
       const logs = AgentManager.getInstance().getLogs(agentId, limit);

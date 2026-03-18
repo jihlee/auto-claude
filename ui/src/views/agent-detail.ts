@@ -1337,9 +1337,13 @@ export class PulseAgentDetail extends LitElement {
   private renderMarkdown(content: string): string {
     if (!content) return "<p>(no content)</p>";
     try {
-      return marked.parse(content, { async: false }) as string;
+      let result = marked.parse(content, { async: false }) as string;
+      // Sanitize: strip script tags and on* event handlers
+      result = result.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "");
+      result = result.replace(/\bon\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+      return result;
     } catch {
-      return content;
+      return content.replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
   }
 
