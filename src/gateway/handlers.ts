@@ -599,6 +599,81 @@ register("system-logs.clear", () => {
   return { cleared: true };
 });
 
+// ── Discord ──
+
+let discordBotGetter: (() => import("../discord/bot.js").DiscordBot | null) | null = null;
+
+export function setDiscordBotGetter(getter: () => import("../discord/bot.js").DiscordBot | null): void {
+  discordBotGetter = getter;
+}
+
+register("discord.status", () => {
+  const bot = discordBotGetter?.();
+  if (!bot) return { connected: false, guilds: 0, channelBindings: 0 };
+  return bot.getStatus();
+});
+
+register("discord.config", () => {
+  const config = loadConfig();
+  return config.discord ?? { enabled: false };
+});
+
+register("discord.config.update", (req) => {
+  const updates = req.params as Record<string, unknown>;
+  const config = loadConfig();
+  const current = config.discord ?? {};
+  const merged = { ...current, ...updates };
+  saveConfig({ ...config, discord: merged });
+  // Update running bot config if available
+  const bot = discordBotGetter?.();
+  if (bot) {
+    const fresh = loadConfig();
+    bot.updateConfig(fresh.discord);
+  }
+  return { saved: true };
+});
+
+register("discord.bind", (req) => {
+  const { channelId, agentId, channelName } = req.params as {
+    channelId: string; agentId: string; channelName?: string;
+  };
+  if (!channelId || !agentId) throw { code: ErrorCodes.BAD_REQUEST, message: "channelId and agentId required" };
+
+  const config = loadConfig();
+  const discord = config.discord ?? { enabled: false, channelBindings: [] };
+  const bindings = (discord.channelBindings ?? []).filter(
+    (b: { channelId: string }) => b.channelId !== channelId
+  );
+  bindings.push({ channelId, agentId, channelName });
+  saveConfig({ ...config, discord: { ...discord, channelBindings: bindings } });
+
+  const bot = discordBotGetter?.();
+  if (bot) {
+    const fresh = loadConfig();
+    bot.updateConfig(fresh.discord);
+  }
+  return { bound: true, channelId, agentId };
+});
+
+register("discord.unbind", (req) => {
+  const { channelId } = req.params as { channelId: string };
+  if (!channelId) throw { code: ErrorCodes.BAD_REQUEST, message: "channelId required" };
+
+  const config = loadConfig();
+  const discord = config.discord ?? { enabled: false, channelBindings: [] };
+  const bindings = (discord.channelBindings ?? []).filter(
+    (b: { channelId: string }) => b.channelId !== channelId
+  );
+  saveConfig({ ...config, discord: { ...discord, channelBindings: bindings } });
+
+  const bot = discordBotGetter?.();
+  if (bot) {
+    const fresh = loadConfig();
+    bot.updateConfig(fresh.discord);
+  }
+  return { unbound: true, channelId };
+});
+
 // ── Methods List ──
 
 register("methods", () => {

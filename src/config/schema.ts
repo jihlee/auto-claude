@@ -90,6 +90,22 @@ export const ProjectConfigSchema = z.object({
   createdAt: z.string().datetime().optional(),
 });
 
+export const DiscordChannelBindingSchema = z.object({
+  channelId: z.string(),
+  agentId: z.string(),
+  channelName: z.string().optional(),
+});
+
+export const DiscordConfigSchema = z.object({
+  enabled: z.boolean().default(false),
+  botToken: z.string().optional(),
+  defaultAgentId: z.string().optional(),
+  channelBindings: z.array(DiscordChannelBindingSchema).default([]),
+  requireMention: z.boolean().default(true),
+  allowedGuildIds: z.array(z.string()).default([]),
+  allowedUserIds: z.array(z.string()).default([]),
+});
+
 export const GatewayConfigSchema = z.object({
   port: z.number().default(18888),
   host: z.string().default("0.0.0.0"),
@@ -106,6 +122,7 @@ export const AppConfigSchema = z.object({
   gateway: GatewayConfigSchema.default({}),
   agents: z.array(AgentConfigSchema).default([]),
   projects: z.array(ProjectConfigSchema).default([]),
+  discord: DiscordConfigSchema.default({}),
   // Path to discover Claude Code agent definitions (e.g., ~/.claude/agents)
   claudeAgentsPath: z.string().optional(),
 });
@@ -113,4 +130,6 @@ export const AppConfigSchema = z.object({
 export type AgentConfig = z.infer<typeof AgentConfigSchema>;
 export type ProjectConfig = z.infer<typeof ProjectConfigSchema>;
 export type GatewayConfig = z.infer<typeof GatewayConfigSchema>;
+export type DiscordConfig = z.infer<typeof DiscordConfigSchema>;
+export type DiscordChannelBinding = z.infer<typeof DiscordChannelBindingSchema>;
 export type AppConfig = z.infer<typeof AppConfigSchema>;

@@ -38,6 +38,7 @@ export interface CliRunOptions {
   agent: AgentConfig;
   prompt: string;
   sessionId?: string;
+  persistSession?: boolean;
   appendSystemPrompt?: string;
   onOutput?: (chunk: string) => void;
   onError?: (chunk: string) => void;
@@ -91,8 +92,11 @@ async function doRunClaudeCode(opts: CliRunOptions): Promise<CliRunResult> {
     "text",
     "--dangerously-skip-permissions",
     "--disable-slash-commands",
-    "--no-session-persistence",
   ];
+
+  if (!opts.persistSession) {
+    args.push("--no-session-persistence");
+  }
 
   if (agent.model) {
     args.push("--model", agent.model);

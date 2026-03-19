@@ -22,8 +22,8 @@ import {
   type GatewayRequest,
   type GatewayEvent,
 } from "./protocol.js";
-import { getHandler } from "./handlers.js";
-import type { GatewayConfig } from "../config/schema.js";
+import { getHandler, setDiscordBotGetter } from "./handlers.js";
+import type { GatewayConfig, AppConfig } from "../config/schema.js";
 import { syslog } from "./system-log.js";
 import { isSetupDone, createUser, login, validateSession, logout, stopSessionCleanup } from "./auth.js";
 
@@ -45,6 +45,8 @@ export class GatewayServer {
   private clients = new Map<string, ConnectedClient>();
   private eventSeq = 0;
   private config: GatewayConfig;
+  private appConfig: AppConfig | null = null;
+  private discordBot: import("../discord/bot.js").DiscordBot | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(config: GatewayConfig) {
@@ -363,6 +365,33 @@ export class GatewayServer {
     }
   }
 
+  setAppConfig(config: AppConfig): void {
+    this.appConfig = config;
+  }
+
+  async startDiscord(): Promise<void> {
+    if (!this.appConfig?.discord?.enabled) return;
+    try {
+      const { DiscordBot } = await import("../discord/bot.js");
+      this.discordBot = new DiscordBot(this.appConfig.discord);
+      setDiscordBotGetter(() => this.discordBot);
+      this.discordBot.on("discord-event", (event) => {
+        syslog.debug("event", `discord: ${event.type}`);
+        this.broadcast(makeEvent("discord", event));
+      });
+      await this.discordBot.start();
+      console.log("[gateway] Discord bot connected");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      syslog.error("discord", "Failed to start Discord bot", msg);
+      console.error("[gateway] Discord bot failed to start:", msg);
+    }
+  }
+
+  getDiscordBot(): import("../discord/bot.js").DiscordBot | null {
+    return this.discordBot;
+  }
+
   async start(): Promise<void> {
     return new Promise((resolve, reject) => {
       this.httpServer.on("error", (err: NodeJS.ErrnoException) => {
@@ -387,6 +416,11 @@ export class GatewayServer {
 
   async stop(): Promise<void> {
     syslog.info("server", "Gateway shutting down");
+
+    if (this.discordBot) {
+      await this.discordBot.stop();
+      this.discordBot = null;
+    }
 
     stopSessionCleanup();
 
