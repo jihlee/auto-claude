@@ -1,4 +1,4 @@
-import { insertSystemLog, querySystemLogs } from "../storage/db.js";
+import { insertSystemLog, querySystemLogs, clearSystemLogs } from "../storage/db.js";
 
 export type SystemLogLevel = "info" | "warn" | "error" | "debug";
 
@@ -89,6 +89,7 @@ class SystemLogStore {
 
   clear(): void {
     this.entries = [];
+    try { clearSystemLogs(); } catch { /* DB not available */ }
   }
 }
 

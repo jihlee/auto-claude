@@ -372,7 +372,11 @@ export class PulseLogs extends LitElement {
   }
 
   private formatTime(ts: number): string {
-    return new Date(ts).toLocaleTimeString();
+    const d = new Date(ts);
+    const now = new Date();
+    const isToday = d.toDateString() === now.toDateString();
+    if (isToday) return d.toLocaleTimeString();
+    return d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
 
   private formatDuration(start: number, end: number): string {
