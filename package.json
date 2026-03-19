@@ -2,6 +2,7 @@
   "name": "claude-pulse",
   "version": "0.3.0",
   "description": "Project-centric agent orchestration for Claude Code CLI",
+  "license": "MIT",
   "type": "module",
   "bin": {
     "claude-pulse": "./dist/cli.js"

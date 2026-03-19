@@ -1,6 +1,7 @@
 {
   "name": "claude-pulse-ui",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,10 +10,12 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "dompurify": "^3.3.3",
     "lit": "^3.2.1",
     "marked": "^17.0.3"
   },
   "devDependencies": {
+    "@types/dompurify": "^3.2.0",
     "typescript": "^5.7.3",
     "vite": "^6.1.0",
     "vite-plugin-pwa": "^1.2.0"

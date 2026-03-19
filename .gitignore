@@ -10,3 +10,5 @@ docs/global
 CLAUDE.md
 dev-dist/
 ui/dev-dist/
+.omc/
+ui/.omc/

@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { paths } from "../config/paths.js";
 import type { AgentConfig } from "../config/schema.js";
 
@@ -46,15 +46,24 @@ export function initAgentWorkspace(agent: AgentConfig): void {
   }
 }
 
+function safeResolvePath(baseDir: string, filename: string): string {
+  const resolved = resolve(baseDir, filename);
+  if (!resolved.startsWith(baseDir + sep) && resolved !== baseDir) {
+    throw new Error("Path traversal detected");
+  }
+  return resolved;
+}
+
 export function readWorkspaceFile(agentId: string, filename: string): string | null {
-  const dir = paths.agentWorkspace(agentId);
-  const filePath = join(dir, filename);
+  const dir = resolve(paths.agentWorkspace(agentId));
+  const filePath = safeResolvePath(dir, filename);
   if (!existsSync(filePath)) return null;
   return readFileSync(filePath, "utf-8");
 }
 
 export function writeWorkspaceFile(agentId: string, filename: string, content: string): void {
-  const dir = paths.agentWorkspace(agentId);
+  const dir = resolve(paths.agentWorkspace(agentId));
+  const filePath = safeResolvePath(dir, filename);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, filename), content, "utf-8");
+  writeFileSync(filePath, content, "utf-8");
 }

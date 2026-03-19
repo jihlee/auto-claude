@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Request, Response } from "express";
 import { AgentManager } from "../agents/manager.js";
 import { ProjectManager } from "../projects/manager.js";
@@ -104,7 +105,30 @@ function matchesProjectFilter(
  * Express handler for Linear webhook endpoint.
  * POST /api/webhooks/linear
  */
+function verifyLinearSignature(req: Request): boolean {
+  const secret = process.env.LINEAR_WEBHOOK_SECRET;
+  if (!secret) return false;
+  const signature = req.headers["linear-signature"] as string | undefined;
+  if (!signature) return false;
+  const body = (req as any).rawBody as Buffer | undefined;
+  if (!body) return false;
+  const expected = createHmac("sha256", secret).update(body).digest("hex");
+  try {
+    return timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
+  } catch {
+    return false;
+  }
+}
+
 export function handleLinearWebhook(req: Request, res: Response): void {
+  // Verify webhook signature when LINEAR_WEBHOOK_SECRET is set
+  if (process.env.LINEAR_WEBHOOK_SECRET) {
+    if (!verifyLinearSignature(req)) {
+      res.status(401).json({ error: "Invalid webhook signature" });
+      return;
+    }
+  }
+
   const payload = req.body as LinearWebhookPayload;
 
   if (!payload || !payload.action || !payload.type) {
