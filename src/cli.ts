@@ -82,8 +82,15 @@ program
 
     // Start gateway
     const gateway = new GatewayServer(config.gateway);
+    gateway.setAppConfig(config);
     await gateway.start();
     console.log(chalk.green(`  ✓ Gateway at http://${config.gateway.host}:${config.gateway.port}`));
+
+    // Start Discord bot if configured
+    await gateway.startDiscord();
+    if (config.discord?.enabled) {
+      console.log(chalk.green("  ✓ Discord bot connected"));
+    }
 
     // Start heartbeat runner
     const hb = HeartbeatRunner.getInstance();

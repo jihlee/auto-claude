@@ -143,7 +143,7 @@ export class AgentManager extends EventEmitter {
     return sections.join("\n");
   }
 
-  async runTask(agentId: string, prompt: string): Promise<AgentRunLog | null> {
+  async runTask(agentId: string, prompt: string, opts?: { sessionId?: string; persistSession?: boolean }): Promise<AgentRunLog | null> {
     const state = this.agents.get(agentId);
     if (!state) return null;
     if (state.status === "running" || state.status === "heartbeat") {
@@ -165,6 +165,8 @@ export class AgentManager extends EventEmitter {
       const result = await runClaudeCodeCli({
         agent: state.config,
         prompt: enrichedPrompt,
+        sessionId: opts?.sessionId,
+        persistSession: opts?.persistSession,
         appendSystemPrompt: context ? "You are part of a multi-agent system. You can communicate with other agents using MESSAGE:, DELEGATE:, MEMORY_SET:, and MEMORY_GET: directives." : undefined,
         onOutput: (chunk) => {
           outputBuffer += chunk;
