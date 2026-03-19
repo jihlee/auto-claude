@@ -137,7 +137,9 @@ export class DiscordBot extends EventEmitter {
     const channel = message.channel;
     const sendTyping = () => {
       if ("sendTyping" in channel && typeof channel.sendTyping === "function") {
-        (channel.sendTyping as () => Promise<void>)().catch(() => {});
+        (channel.sendTyping as () => Promise<void>)().catch((e) => {
+          syslog.debug("discord", "sendTyping failed", e instanceof Error ? e.message : String(e));
+        });
       }
     };
     const typingInterval = setInterval(sendTyping, 8_000);
@@ -172,7 +174,9 @@ export class DiscordBot extends EventEmitter {
       clearInterval(typingInterval);
       const errMsg = err instanceof Error ? err.message : String(err);
       syslog.error("discord", `Agent run failed: ${agentId}`, errMsg);
-      await message.reply(`Error: ${errMsg}`).catch(() => {});
+      await message.reply(`Error: ${errMsg}`).catch((replyErr) => {
+        syslog.error("discord", "Failed to send error reply", replyErr instanceof Error ? replyErr.message : String(replyErr));
+      });
       this.emitEvent("discord:error", { agentId, error: errMsg });
     }
   }

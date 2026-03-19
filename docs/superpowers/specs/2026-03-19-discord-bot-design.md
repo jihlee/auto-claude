@@ -285,7 +285,7 @@ discord.test      → send test message to channel
 One new dependency: `discord.js` (v14+)
 
 ```json
-"discord.js": "^14.16.0"
+"discord.js": "^14.25.1"
 ```
 
 ## UI Changes (future, not in initial scope)
